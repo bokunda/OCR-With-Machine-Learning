@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using DocuMind.Application.DTOs;
+using DocuMind.Application.Interfaces;
+using DocuMind.Domain.Entities;
 using DocuMind.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +16,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace DocuMind.Tests;
 
@@ -351,5 +354,154 @@ public class AuthAndFoldersTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DocuMindDbContext>();
         Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", db.Database.ProviderName);
+    }
+
+    [Fact]
+    public void Startup_ProductionWithoutJwtSigningKey_FailsValidation()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Database:AutoCreate"] = "false",
+                    ["DemoSeed:Enabled"] = "false"
+                });
+            });
+        });
+
+        var ex = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        Assert.Contains("Jwt:SigningKey", ex.Message);
+    }
+
+    [Fact]
+    public async Task DeleteFolder_CommitsDatabaseBeforeDeletingPhysicalFiles()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"documind-delorder-{Guid.NewGuid():N}.db");
+        var tracker = new OrderCheckingFileStorageService();
+
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.ConfigureAppConfiguration((_, config) =>
+                {
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Database:Provider"] = "Sqlite",
+                        ["Database:ConnectionString"] = $"Data Source={dbPath}",
+                        ["Database:AutoCreate"] = "true",
+                        ["Jwt:SigningKey"] = "DocuMind-Super-Secret-Test-Signing-Key-2026-AtLeast32Chars!",
+                        ["DemoSeed:Enabled"] = "false"
+                    });
+                });
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton<IFileStorageService>(tracker);
+                });
+            });
+
+            tracker.SetServices(factory.Services);
+
+            using var client = factory.CreateClient();
+            var regResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest(
+                "del_owner",
+                "del@documind.local",
+                "Del",
+                "Owner",
+                "Password123!"));
+            Assert.Equal(HttpStatusCode.OK, regResponse.StatusCode);
+            var auth = await regResponse.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+            Assert.NotNull(auth);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.AccessToken);
+
+            var folderResp = await client.PostAsJsonAsync("/api/folders", new CreateFolderRequest("Cleanup Test"));
+            Assert.Equal(HttpStatusCode.Created, folderResp.StatusCode);
+            var folder = await folderResp.Content.ReadFromJsonAsync<FolderDto>(JsonOptions);
+            Assert.NotNull(folder);
+
+            var docId = Guid.NewGuid();
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<DocuMindDbContext>();
+                db.Documents.Add(new Document
+                {
+                    Id = docId,
+                    FolderId = folder!.Id,
+                    OriginalFileName = "sample.png",
+                    StoredFilePath = $"{docId}/original.png",
+                    MimeType = "image/png",
+                    FileSizeBytes = 123,
+                    PageCount = 1,
+                    UploadedByUserId = auth.User.Id,
+                    Pages =
+                    [
+                        new DocumentPage
+                        {
+                            Id = Guid.NewGuid(),
+                            DocumentId = docId,
+                            PageNumber = 1,
+                            ImageStoredPath = $"{docId}/original.png",
+                            Width = 100,
+                            Height = 100
+                        }
+                    ]
+                });
+                await db.SaveChangesAsync();
+            }
+
+            var delResp = await client.DeleteAsync($"/api/folders/{folder!.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, delResp.StatusCode);
+            Assert.True(tracker.DeleteCalled);
+            Assert.True(tracker.FolderAlreadyDeletedFromDbWhenCleanupRan);
+            Assert.Equal(docId, tracker.LastDeletedDocumentId);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(dbPath))
+            {
+                try { File.Delete(dbPath); } catch { }
+            }
+        }
+    }
+
+    private sealed class OrderCheckingFileStorageService : IFileStorageService
+    {
+        private IServiceProvider? _services;
+        public bool DeleteCalled { get; private set; }
+        public bool FolderAlreadyDeletedFromDbWhenCleanupRan { get; private set; }
+        public Guid LastDeletedDocumentId { get; private set; }
+
+        public void SetServices(IServiceProvider services) => _services = services;
+
+        public (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
+            string fileName, string? contentType, long length, Stream headerStream) =>
+            throw new NotImplementedException();
+
+        public Task<string> SaveOriginalAsync(Guid documentId, string extension, Stream content, CancellationToken ct) =>
+            throw new NotImplementedException();
+
+        public Task<string> SaveRenderedPagePngAsync(Guid documentId, int pageNumber, byte[] pngBytes, CancellationToken ct) =>
+            throw new NotImplementedException();
+
+        public Task<Stream?> OpenReadAsync(string storedRelativePath, CancellationToken ct) =>
+            throw new NotImplementedException();
+
+        public async Task DeleteDocumentFilesAsync(Guid documentId, IEnumerable<string> storedPaths, CancellationToken ct)
+        {
+            DeleteCalled = true;
+            LastDeletedDocumentId = documentId;
+
+            using var scope = _services!.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DocuMindDbContext>();
+            FolderAlreadyDeletedFromDbWhenCleanupRan = !await db.Documents.AnyAsync(d => d.Id == documentId, ct);
+
+            // Also verify best-effort exception handling doesn't fail the already-committed HTTP 204
+            throw new IOException("Simulated transient storage error after DB commit");
+        }
     }
 }

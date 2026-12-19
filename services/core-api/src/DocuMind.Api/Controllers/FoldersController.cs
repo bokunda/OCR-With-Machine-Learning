@@ -16,7 +16,8 @@ namespace DocuMind.Api.Controllers;
 [Route("api/folders")]
 public partial class FoldersController(
     DocuMindDbContext db,
-    IServiceProvider serviceProvider) : ControllerBase
+    IServiceProvider serviceProvider,
+    ILogger<FoldersController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<FolderDto>>> GetFolders(CancellationToken ct)
@@ -121,19 +122,36 @@ public partial class FoldersController(
             return NotFound();
         }
 
-        var fileStorage = serviceProvider.GetService<IFileStorageService>();
-        if (fileStorage is not null)
-        {
-            foreach (var doc in folder.Documents)
-            {
-                var paths = new List<string> { doc.StoredFilePath };
-                paths.AddRange(doc.Pages.Select(p => p.ImageStoredPath));
-                await fileStorage.DeleteDocumentFilesAsync(doc.Id, paths, ct);
-            }
-        }
+        var filesToDelete = folder.Documents
+            .Select(doc => (
+                DocumentId: doc.Id,
+                Paths: new List<string> { doc.StoredFilePath }
+                    .Concat(doc.Pages.Select(p => p.ImageStoredPath))
+                    .ToList()))
+            .ToList();
 
         db.Folders.Remove(folder);
         await db.SaveChangesAsync(ct);
+
+        var fileStorage = serviceProvider.GetService<IFileStorageService>();
+        if (fileStorage is not null && filesToDelete.Count > 0)
+        {
+            foreach (var item in filesToDelete)
+            {
+                try
+                {
+                    await fileStorage.DeleteDocumentFilesAsync(item.DocumentId, item.Paths, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "Best-effort physical file cleanup failed for document {DocumentId} after folder {FolderId} deletion.",
+                        item.DocumentId,
+                        id);
+                }
+            }
+        }
 
         return NoContent();
     }
