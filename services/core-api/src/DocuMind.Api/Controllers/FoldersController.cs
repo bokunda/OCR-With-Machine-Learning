@@ -16,7 +16,7 @@ namespace DocuMind.Api.Controllers;
 [Route("api/folders")]
 public partial class FoldersController(
     DocuMindDbContext db,
-    IServiceProvider serviceProvider,
+    IFileStorageService fileStorage,
     ILogger<FoldersController> logger) : ControllerBase
 {
     [HttpGet]
@@ -133,8 +133,7 @@ public partial class FoldersController(
         db.Folders.Remove(folder);
         await db.SaveChangesAsync(ct);
 
-        var fileStorage = serviceProvider.GetService<IFileStorageService>();
-        if (fileStorage is not null && filesToDelete.Count > 0)
+        if (filesToDelete.Count > 0)
         {
             foreach (var item in filesToDelete)
             {
