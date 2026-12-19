@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 DocumentCategory = Literal["Unknown", "IdCard", "Document", "Form"]
 TrainableCategory = Literal["IdCard", "Document", "Form"]
@@ -63,3 +63,54 @@ class ActiveLearningSampleResult(BaseModel):
     total_active_samples: int
     retrained: bool
     model_version: str
+
+
+class OcrLineDto(BaseModel):
+    line_index: int
+    text: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    bbox: BoundingBox
+
+
+class PageAnalysis(BaseModel):
+    page_number: int
+    width: int
+    height: int
+    rendered_png_base64: str | None = None
+    lines: list[OcrLineDto]
+    faces: list[BoundingBox]
+
+
+class AnalyzeResponse(BaseModel):
+    page_count: int
+    pages: list[PageAnalysis]
+    full_text: str
+    has_face: bool
+    face_count: int
+    classification: ClassificationResult
+    extracted_fields: dict[str, Any]
+    ocr_engine_used: str
+
+
+class ClassifyRequest(BaseModel):
+    text: str
+    lines: list[str] = Field(default_factory=list)
+    has_face: bool = False
+
+
+class ClassifyResponse(BaseModel):
+    classification: ClassificationResult
+    extracted_fields: dict[str, Any]
+
+
+class ActiveLearningSampleRequest(BaseModel):
+    text: str
+    category: TrainableCategory
+    has_face: bool = False
+    auto_retrain: bool = True
+
+
+class HealthResponse(BaseModel):
+    status: str
+    model_version: str
+    ocr_backends: list[str]

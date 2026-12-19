@@ -121,6 +121,13 @@ class DocumentClassifier:
         metrics_data = json.loads((self.models_dir / f"metrics_v{latest}.json").read_text(encoding="utf-8"))
         return [ModelVersionSummary.model_validate(item) for item in metrics_data.get("history", [])]
 
+    def get_metrics(self) -> ModelMetrics:
+        """Return currently loaded metrics, loading or training v1 if needed."""
+        with self._lock:
+            if self._metrics is not None:
+                return self._metrics
+            return self.load_or_train()
+
     def load_or_train(self) -> ModelMetrics:
         """Load the latest persisted model version from models_dir, or train v1 if none exists."""
         with self._lock:

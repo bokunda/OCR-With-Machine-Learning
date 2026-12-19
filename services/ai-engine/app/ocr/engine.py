@@ -1,0 +1,144 @@
+import logging
+import shutil
+import threading
+
+import cv2
+import numpy as np
+import pytesseract
+from pytesseract import Output
+from rapidocr_onnxruntime import RapidOCR
+
+from app.schemas import BoundingBox, OcrLineDto
+from app.vision.preprocess import preprocess_for_ocr
+
+logger = logging.getLogger(__name__)
+
+_TESSERACT_LANG_HINTS = frozenset({"srp", "srp_latn", "multilingual"})
+
+
+def _clamp01(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+def _sort_and_index(items: list[tuple[str, float, BoundingBox]]) -> list[OcrLineDto]:
+    items.sort(key=lambda item: (round(item[2].y1, 2), item[2].x1))
+    return [
+        OcrLineDto(
+            line_index=idx,
+            text=text,
+            confidence=_clamp01(conf),
+            bbox=bbox,
+        )
+        for idx, (text, conf, bbox) in enumerate(items)
+    ]
+
+
+class OcrEngine:
+    """Dual local OCR engine: RapidOCR (default) + optional Tesseract for Serbian/multilingual."""
+
+    def __init__(self) -> None:
+        self._rapid = RapidOCR()
+        self._lock = threading.Lock()
+
+    def available_backends(self) -> list[str]:
+        backends = ["rapidocr"]
+        if shutil.which("tesseract") is not None:
+            backends.append("tesseract")
+        return backends
+
+    def _extract_with_tesseract(self, processed_img: np.ndarray) -> list[OcrLineDto]:
+        h, w = processed_img.shape[:2]
+        rgb = cv2.cvtColor(processed_img, cv2.COLOR_BGR2RGB)
+        data = pytesseract.image_to_data(rgb, lang="srp+srp_latn+eng", output_type=Output.DICT)
+
+        grouped: dict[tuple[int, int, int], list[tuple[str, float, int, int, int, int]]] = {}
+        n_rows = len(data.get("text", []))
+        for i in range(n_rows):
+            word = str(data["text"][i]).strip()
+            if not word:
+                continue
+            try:
+                conf = float(data["conf"][i])
+            except (TypeError, ValueError):
+                continue
+            if conf <= 0:
+                continue
+
+            key = (
+                int(data["block_num"][i]),
+                int(data["par_num"][i]),
+                int(data["line_num"][i]),
+            )
+            left = int(data["left"][i])
+            top = int(data["top"][i])
+            right = left + int(data["width"][i])
+            bottom = top + int(data["height"][i])
+            grouped.setdefault(key, []).append((word, conf, left, top, right, bottom))
+
+        raw_lines: list[tuple[str, float, BoundingBox]] = []
+        for words in grouped.values():
+            line_text = " ".join(entry[0] for entry in words)
+            mean_conf = (sum(entry[1] for entry in words) / len(words)) / 100.0
+            x1 = min(entry[2] for entry in words) / w
+            y1 = min(entry[3] for entry in words) / h
+            x2 = max(entry[4] for entry in words) / w
+            y2 = max(entry[5] for entry in words) / h
+            raw_lines.append(
+                (
+                    line_text,
+                    mean_conf,
+                    BoundingBox(
+                        x1=_clamp01(x1),
+                        y1=_clamp01(y1),
+                        x2=_clamp01(x2),
+                        y2=_clamp01(y2),
+                    ),
+                )
+            )
+        return _sort_and_index(raw_lines)
+
+    def _extract_with_rapidocr(self, processed_img: np.ndarray) -> list[OcrLineDto]:
+        h, w = processed_img.shape[:2]
+        with self._lock:
+            result, _ = self._rapid(processed_img)
+
+        if not result:
+            return []
+
+        raw_lines: list[tuple[str, float, BoundingBox]] = []
+        for item in result:
+            quad, text, score = item[0], item[1], item[2]
+            cleaned = str(text).strip()
+            if not cleaned:
+                continue
+            try:
+                conf = float(score)
+            except (TypeError, ValueError):
+                conf = 0.0
+
+            xs = [float(pt[0]) for pt in quad]
+            ys = [float(pt[1]) for pt in quad]
+            bbox = BoundingBox(
+                x1=_clamp01(min(xs) / w),
+                y1=_clamp01(min(ys) / h),
+                x2=_clamp01(max(xs) / w),
+                y2=_clamp01(max(ys) / h),
+            )
+            raw_lines.append((cleaned, conf, bbox))
+
+        return _sort_and_index(raw_lines)
+
+    def extract_lines(
+        self,
+        bgr_image: np.ndarray,
+        language_hint: str = "auto",
+    ) -> tuple[list[OcrLineDto], str]:
+        """Run preprocessing + OCR and return normalized top-to-bottom OcrLineDtos."""
+        processed = preprocess_for_ocr(bgr_image)
+        if shutil.which("tesseract") is not None and language_hint in _TESSERACT_LANG_HINTS:
+            try:
+                return self._extract_with_tesseract(processed), "tesseract"
+            except pytesseract.TesseractError as exc:
+                logger.warning("Tesseract failed (%s); falling back to RapidOCR.", exc)
+
+        return self._extract_with_rapidocr(processed), "rapidocr"

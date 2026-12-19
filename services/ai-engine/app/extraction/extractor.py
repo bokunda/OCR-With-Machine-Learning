@@ -26,7 +26,7 @@ _MONEY_RE = re.compile(
 )
 
 _ID_CODE_RE = re.compile(r"\b(?=[A-Z0-9-]*\d)[A-Z0-9-]{6,15}\b")
-_KV_SPLIT_RE = re.compile(r"^\s*([^:\n]{2,40}?)\s*(?::|\s-\s)\s*(.+?)\s*$")
+_KV_SPLIT_RE = re.compile(r"^\s*([^:\n]{2,40}?)\s*(?::(?!//)|\s-\s)\s*(.+?)\s*$")
 
 _PLACEHOLDER_TOKENS = frozenset({"number", "httpaddr", "emailaddr", "dollar", "euro"})
 
