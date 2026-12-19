@@ -1,0 +1,57 @@
+import type { ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from './components/layout/AppLayout';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { AuthPage } from './pages/AuthPage';
+import { DocumentStudioPage } from './pages/DocumentStudioPage';
+import { WorkspacePage } from './pages/WorkspacePage';
+
+function ProtectedRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return <Navigate to="/auth" replace />;
+  }
+  return <>{children}</>;
+}
+
+function PublicOnlyRoute({ children }: { children: ReactNode }) {
+  const { isAuthenticated } = useAuth();
+  if (isAuthenticated) {
+    return <Navigate to="/workspace" replace />;
+  }
+  return <>{children}</>;
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/auth"
+            element={
+              <PublicOnlyRoute>
+                <AuthPage />
+              </PublicOnlyRoute>
+            }
+          />
+          <Route
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/workspace" element={<WorkspacePage />} />
+            <Route path="/documents/:id" element={<DocumentStudioPage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/workspace" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
+
+export default App;
