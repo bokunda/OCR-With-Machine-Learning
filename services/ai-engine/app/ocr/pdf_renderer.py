@@ -4,7 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 import pymupdf
 
 MAX_FILE_BYTES: int = 20_971_520
@@ -68,7 +68,7 @@ def load_document_pages(
             transposed = ImageOps.exif_transpose(img)
             rgb_img = transposed.convert("RGB")
             rgb_array = np.asarray(rgb_img, dtype=np.uint8)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except Exception as exc:
         raise InvalidDocumentError(f"Invalid or unsupported image file: {exc}") from exc
 
     if rgb_array.size == 0:

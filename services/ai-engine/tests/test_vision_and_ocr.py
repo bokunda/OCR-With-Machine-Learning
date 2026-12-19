@@ -137,6 +137,15 @@ def test_load_document_pages_validation_errors():
         load_document_pages(encrypted_bytes, "encrypted.pdf")
 
 
+def test_load_document_pages_decompression_bomb_maps_to_invalid_document_error(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    png_bytes = _make_blank_png_bytes(width=100, height=100)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)
+    with pytest.raises(InvalidDocumentError, match="Invalid or unsupported image file"):
+        load_document_pages(png_bytes, "bomb.png")
+
+
 def test_ocr_engine_tesseract_multilingual_branch(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/tesseract" if name == "tesseract" else None)
 

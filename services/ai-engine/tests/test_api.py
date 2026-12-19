@@ -146,6 +146,23 @@ def test_analyze_invalid_uploads_return_400(client: TestClient, filename: str, p
     assert "detail" in body and len(body["detail"]) > 0
 
 
+def test_analyze_decompression_bomb_returns_400(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    buf = BytesIO()
+    Image.new("RGB", (100, 100), color=(255, 255, 255)).save(buf, format="PNG")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)
+    resp = client.post(
+        "/v1/analyze",
+        files={"file": ("bomb.png", buf.getvalue(), "image/png")},
+        data={"language_hint": "auto"},
+    )
+    assert resp.status_code == 400
+    body = resp.json()
+    assert "detail" in body and len(body["detail"]) > 0
+
+
 def test_classify_active_learning_train_and_metrics_endpoints(client: TestClient):
     # /v1/classify
     classify_resp = client.post(

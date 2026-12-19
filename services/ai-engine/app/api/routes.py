@@ -81,11 +81,28 @@ def _analyze_document_sync(
     )
 
 
+def _classify_text_sync(
+    payload: ClassifyRequest,
+    classifier: DocumentClassifier,
+) -> ClassifyResponse:
+    effective_lines = payload.lines if payload.lines else [ln.strip() for ln in payload.text.splitlines() if ln.strip()]
+    kv_ratio = _compute_kv_line_ratio(effective_lines)
+
+    classification = classifier.predict(
+        payload.text,
+        has_face=payload.has_face,
+        line_count=len(effective_lines),
+        kv_line_ratio=kv_ratio,
+    )
+    extracted_fields = extract_fields(classification.predicted_category, payload.text, effective_lines)
+    return ClassifyResponse(classification=classification, extracted_fields=extracted_fields)
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health(request: Request) -> HealthResponse:
     classifier: DocumentClassifier = request.app.state.classifier
     ocr_engine: OcrEngine = request.app.state.ocr_engine
-    metrics = classifier.get_metrics()
+    metrics = await run_in_threadpool(classifier.get_metrics)
     return HealthResponse(
         status="ok",
         model_version=metrics.model_version,
@@ -123,17 +140,7 @@ async def analyze_document(
 @router.post("/v1/classify", response_model=ClassifyResponse)
 async def classify_text(request: Request, payload: ClassifyRequest) -> ClassifyResponse:
     classifier: DocumentClassifier = request.app.state.classifier
-    effective_lines = payload.lines if payload.lines else [ln.strip() for ln in payload.text.splitlines() if ln.strip()]
-    kv_ratio = _compute_kv_line_ratio(effective_lines)
-
-    classification = classifier.predict(
-        payload.text,
-        has_face=payload.has_face,
-        line_count=len(effective_lines),
-        kv_line_ratio=kv_ratio,
-    )
-    extracted_fields = extract_fields(classification.predicted_category, payload.text, effective_lines)
-    return ClassifyResponse(classification=classification, extracted_fields=extracted_fields)
+    return await run_in_threadpool(_classify_text_sync, payload, classifier)
 
 
 @router.post("/v1/active-learning/samples", response_model=ActiveLearningSampleResult)
@@ -160,4 +167,4 @@ async def train_model(request: Request) -> ModelMetrics:
 @router.get("/v1/metrics", response_model=ModelMetrics)
 async def get_metrics(request: Request) -> ModelMetrics:
     classifier: DocumentClassifier = request.app.state.classifier
-    return classifier.get_metrics()
+    return await run_in_threadpool(classifier.get_metrics)
