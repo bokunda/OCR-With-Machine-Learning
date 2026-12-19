@@ -109,7 +109,8 @@ public sealed class InMemoryDocumentLockTracker : IDocumentLockTracker
 
             if (state.Lock is null || state.Lock.UserId == userId)
             {
-                state.Lock = new ActiveLock(userId, username, connectionId, now);
+                var boundConnectionId = ResolveLockConnectionId(state, userId, connectionId);
+                state.Lock = new ActiveLock(userId, username, boundConnectionId, now);
                 return (true, ToLockStateDto(documentId, state.Lock));
             }
 
@@ -223,6 +224,31 @@ public sealed class InMemoryDocumentLockTracker : IDocumentLockTracker
             _documents.Remove(documentId);
         }
     }
+
+    private static string ResolveLockConnectionId(DocumentState state, Guid userId, string incomingConnectionId)
+    {
+        if (!IsRestConnection(incomingConnectionId))
+        {
+            return incomingConnectionId;
+        }
+
+        // Preserve existing non-REST SignalR connection binding when refreshing a lock over REST.
+        if (state.Lock is not null
+            && state.Lock.UserId == userId
+            && !IsRestConnection(state.Lock.ConnectionId))
+        {
+            return state.Lock.ConnectionId;
+        }
+
+        // If the user already has an active SignalR viewer connection on this document, bind to it.
+        var activeViewerConn = state.Viewers
+            .FirstOrDefault(kv => kv.Value.UserId == userId && !IsRestConnection(kv.Key))
+            .Key;
+        return activeViewerConn ?? incomingConnectionId;
+    }
+
+    private static bool IsRestConnection(string connectionId) =>
+        connectionId.StartsWith("rest:", StringComparison.Ordinal);
 
     private static void PruneExpiredLock(DocumentState state, DateTime nowUtc)
     {

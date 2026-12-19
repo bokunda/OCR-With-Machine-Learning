@@ -33,9 +33,15 @@ builder.Services.AddSignalR()
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
 
+const long maxMultipartBatchBytes = 5 * FileSignatureValidator.MaxFileSizeBytes + 1_048_576; // 5 x 20 MB + 1 MB framing headroom
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = maxMultipartBatchBytes;
+});
+
 builder.Services.Configure<FormOptions>(options =>
 {
-    options.MultipartBodyLengthLimit = FileSignatureValidator.MaxFileSizeBytes;
+    options.MultipartBodyLengthLimit = maxMultipartBatchBytes;
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()

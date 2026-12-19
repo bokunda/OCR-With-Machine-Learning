@@ -692,6 +692,78 @@ public class DocumentsAndLockingTests
     }
 
     [Fact]
+    public void InMemoryDocumentLockTracker_RestLockRefreshPreservesSignalRBinding_AndDisconnectReleasesLock()
+    {
+        var tracker = new InMemoryDocumentLockTracker();
+        var docId = Guid.NewGuid();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+
+        // Sequence 1: SignalR join -> SignalR lock -> REST lock refresh -> SignalR disconnect releases lock
+        tracker.JoinDocument(docId, "conn-1", userA, "alice");
+        var (signalrAcquired, _) = tracker.TryAcquireLock(docId, userA, "alice", "conn-1");
+        Assert.True(signalrAcquired);
+
+        var (restRefreshed, _) = tracker.TryAcquireLock(docId, userA, "alice", $"rest:{userA}");
+        Assert.True(restRefreshed);
+        Assert.False(tracker.CanUserEdit(docId, userB));
+
+        var disconnect1 = tracker.Disconnect("conn-1");
+        var update1 = Assert.Single(disconnect1);
+        Assert.True(update1.LockReleased);
+        Assert.False(tracker.GetLockState(docId).IsLocked);
+        Assert.True(tracker.CanUserEdit(docId, userB));
+
+        // Sequence 2: SignalR join -> REST lock -> SignalR disconnect also releases lock
+        tracker.JoinDocument(docId, "conn-2", userA, "alice");
+        var (restAcquired, _) = tracker.TryAcquireLock(docId, userA, "alice", $"rest:{userA}");
+        Assert.True(restAcquired);
+        Assert.False(tracker.CanUserEdit(docId, userB));
+
+        var disconnect2 = tracker.Disconnect("conn-2");
+        var update2 = Assert.Single(disconnect2);
+        Assert.True(update2.LockReleased);
+        Assert.False(tracker.GetLockState(docId).IsLocked);
+        Assert.True(tracker.CanUserEdit(docId, userB));
+    }
+
+    [Fact]
+    public async Task Upload_ExactMax20MbPng_AndMultiFileBatch_SucceedWithFramingHeadroom()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("headroom_user", "headroom@documind.local");
+        var folder = await harness.CreateFolderAsync("LargeBatch");
+
+        // Exact 20 MB file (20_971_520 bytes) + multipart framing overhead must succeed
+        var exact20Mb = new byte[FileSignatureValidator.MaxFileSizeBytes];
+        ValidPngHeader.CopyTo(exact20Mb, 0);
+        var exactResp = await harness.UploadAsync(folder.Id, "exact-20mb.png", "image/png", exact20Mb);
+        Assert.Equal(HttpStatusCode.Created, exactResp.StatusCode);
+
+        // Multi-file batch of two 12 MB valid PNGs (> 24 MB total) must succeed
+        var twelveMbA = new byte[12 * 1024 * 1024];
+        var twelveMbB = new byte[12 * 1024 * 1024];
+        ValidPngHeader.CopyTo(twelveMbA, 0);
+        ValidPngHeader.CopyTo(twelveMbB, 0);
+
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(folder.Id.ToString()), "folderId");
+        form.Add(new StringContent("auto"), "languageHint");
+        var contentA = new ByteArrayContent(twelveMbA);
+        contentA.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(contentA, "files", "batch-a.png");
+        var contentB = new ByteArrayContent(twelveMbB);
+        contentB.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(contentB, "files", "batch-b.png");
+
+        var batchResp = await harness.Client.PostAsync("/api/documents", form);
+        Assert.Equal(HttpStatusCode.Created, batchResp.StatusCode);
+        var batchDocs = await batchResp.Content.ReadFromJsonAsync<List<DocumentDetailDto>>(JsonOptions);
+        Assert.NotNull(batchDocs);
+        Assert.Equal(2, batchDocs!.Count);
+    }
+
+    [Fact]
     public async Task AiEngineHttpClient_UsesSnakeCaseWireContracts()
     {
         var requests = new List<(HttpMethod Method, string Path, string Body)>();
