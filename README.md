@@ -172,7 +172,9 @@ uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ### 2. Start the .NET 9 Core API (`http://localhost:5080`)
 In a second terminal (uses SQLite `documind.db` and seeds `demo@documind.local` / `Demo1234!` automatically in `Development`):
 ```bash
-dotnet run --no-launch-profile --project services/core-api/src/DocuMind.Api --urls http://localhost:5080
+dotnet run --project services/core-api/src/DocuMind.Api
+# Or explicitly without launchSettings.json:
+# dotnet run --no-launch-profile --project services/core-api/src/DocuMind.Api -- --environment Development --urls http://localhost:5080
 ```
 
 ### 3. Start the React 19 Frontend (`http://localhost:5173`)
