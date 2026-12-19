@@ -1,0 +1,46 @@
+# Git & editor metadata
+.git
+.github
+.gitignore
+.vs
+.vscode
+.idea
+.superpowers
+
+# Documentation & local scripts not needed inside container build contexts
+docs
+scripts
+*.md
+
+# .NET build artifacts & local runtime data
+**/[Bb]in/
+**/[Oo]bj/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+services/core-api/storage/
+services/core-api/tests/
+
+# Python virtualenvs, caches & local active-learning artifacts
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+**/.ruff_cache/
+services/ai-engine/tests/
+services/ai-engine/data/models/*.joblib
+services/ai-engine/data/models/*.json
+services/ai-engine/data/active_learning.jsonl
+
+# Node / Frontend artifacts
+**/node_modules/
+web/dist/
+web/coverage/
+**/*.tsbuildinfo
+
+# Local env & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
