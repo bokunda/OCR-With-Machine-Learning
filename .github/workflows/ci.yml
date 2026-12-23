@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: ["master", "main", "feat/**"]
+  pull_request:
+
+jobs:
+  ai-engine:
+    name: Python AI Engine (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ai-engine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system OCR & OpenCV runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            tesseract-ocr \
+            tesseract-ocr-eng \
+            tesseract-ocr-srp \
+            tesseract-ocr-srp-latn \
+            tesseract-ocr-fra \
+            libgl1 \
+            libglib2.0-0
+
+      - name: Install uv and Python 3.11
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: "services/ai-engine/uv.lock"
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Run pytest suite
+        run: uv run pytest -v
+
+  core-api:
+    name: .NET 9 Core API (xUnit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore services/core-api/DocuMind.sln
+
+      - name: Build & test with warnings as errors
+        run: dotnet test services/core-api/DocuMind.sln --configuration Release --no-restore -p:TreatWarningsAsErrors=true
+
+  web:
+    name: React 19 Document Studio (Vitest + Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: "web/package-lock.json"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Vitest unit & component tests
+        run: npm test
+
+      - name: Typecheck & build production bundle
+        run: npm run build

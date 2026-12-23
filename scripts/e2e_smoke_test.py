@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""
+DocuMind Studio — Live End-to-End Cross-Service Integration Smoke Test.
+
+Boots LIVE `services/ai-engine` (FastAPI/Uvicorn) and LIVE `services/core-api` (.NET 9 Kestrel)
+on ephemeral localhost ports with isolated temporary SQLite DB, file storage, and model directories,
+then verifies the complete user & ML workflow across both services:
+  1. Demo Seed Login (`demo@documind.local` / `Demo1234!`) & pre-seeded "Sample Documents" folder (4 docs)
+  2. Multimodal analysis verification on `id-driver-license.png` (face detection, IdCard prediction,
+     normalized [0..1] OCR boxes, and authenticated page image retrieval via `?access_token=`)
+  3. Fresh multipart document upload (`form-application.jpg`) with OCR lines & extracted fields
+  4. Collaborative edit locking (`POST /lock`), line editing (`PUT /lines`), 2nd-user `409 Conflict`
+     enforcement, and lock release (`POST /unlock`)
+  5. Active Learning confirmation (`POST /confirm-type`), SHA-256 duplicate rejection
+     (`deduplicated == True`), explicit model retraining (`POST /api/ml/retrain` -> `v2`),
+     and ML evaluation metrics (`macroF1 >= 0.85`, `3x3` confusion matrix)
+  6. Markdown document export (`GET /api/documents/{id}/export?format=md`)
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+
+import httpx
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+AI_ENGINE_DIR = REPO_ROOT / "services" / "ai-engine"
+CORE_API_CSPROJ = REPO_ROOT / "services" / "core-api" / "src" / "DocuMind.Api" / "DocuMind.Api.csproj"
+SAMPLE_DOCS_DIR = REPO_ROOT / "sample-documents"
+
+
+def find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        return int(sock.getsockname()[1])
+
+
+def wait_for_health(
+    url: str,
+    name: str,
+    proc: subprocess.Popen[Any],
+    log_path: Path,
+    timeout_sec: float = 120.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_sec
+    last_err = ""
+    with httpx.Client(timeout=5.0) as client:
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                log_tail = _read_log_tail(log_path)
+                raise RuntimeError(
+                    f"{name} exited prematurely with code {proc.returncode}.\n--- {name} log ---\n{log_tail}"
+                )
+            try:
+                resp = client.get(url)
+                if resp.status_code == 200:
+                    return resp.json()
+                last_err = f"HTTP {resp.status_code}: {resp.text[:200]}"
+            except Exception as exc:  # noqa: BLE001
+                last_err = str(exc)
+            time.sleep(0.75)
+
+    log_tail = _read_log_tail(log_path)
+    raise TimeoutError(
+        f"Timed out waiting for {name} health at {url} ({last_err}).\n--- {name} log ---\n{log_tail}"
+    )
+
+
+def _read_log_tail(log_path: Path, max_chars: int = 4000) -> str:
+    if not log_path.exists():
+        return "<no log file>"
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    return text[-max_chars:] if len(text) > max_chars else text
+
+
+def terminate_process_tree(proc: subprocess.Popen[Any] | None) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        else:
+            proc.terminate()
+        proc.wait(timeout=10)
+    except Exception:  # noqa: BLE001
+        try:
+            proc.kill()
+            proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def main() -> int:
+    print("=== DocuMind Studio Live End-to-End Integration Smoke Test ===")
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="documind_e2e_"))
+    ai_log_file = None
+    api_log_file = None
+    ai_proc: subprocess.Popen[Any] | None = None
+    api_proc: subprocess.Popen[Any] | None = None
+
+    try:
+        models_dir = temp_dir / "models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        active_learning_path = temp_dir / "active_learning.jsonl"
+        storage_dir = temp_dir / "storage"
+        storage_dir.mkdir(parents=True, exist_ok=True)
+        sqlite_db_path = temp_dir / "documind_e2e.db"
+
+        ai_port = find_free_port()
+        api_port = find_free_port()
+        while api_port == ai_port:
+            api_port = find_free_port()
+
+        ai_base_url = f"http://127.0.0.1:{ai_port}"
+        api_base_url = f"http://127.0.0.1:{api_port}"
+
+        print(f"[0/6] Building .NET 9 Core API before boot...")
+        subprocess.run(
+            ["dotnet", "build", str(CORE_API_CSPROJ), "-c", "Debug", "--nologo", "-v", "q"],
+            cwd=str(REPO_ROOT),
+            check=True,
+        )
+
+        ai_log_path = temp_dir / "ai-engine.log"
+        ai_log_file = ai_log_path.open("w", encoding="utf-8")
+        ai_env = {
+            **os.environ,
+            "AI_ENGINE_MODELS_DIR": str(models_dir),
+            "AI_ENGINE_ACTIVE_LEARNING_PATH": str(active_learning_path),
+            "PYTHONUNBUFFERED": "1",
+        }
+        print(f"[0/6] Starting live Python ai-engine on {ai_base_url} ...")
+        ai_proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "app.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(ai_port),
+            ],
+            cwd=str(AI_ENGINE_DIR),
+            env=ai_env,
+            stdout=ai_log_file,
+            stderr=subprocess.STDOUT,
+        )
+        ai_health = wait_for_health(f"{ai_base_url}/health", "ai-engine", ai_proc, ai_log_path, timeout_sec=90.0)
+        print(
+            f"      ai-engine healthy! model_version={ai_health.get('model_version')}, "
+            f"ocr_backends={ai_health.get('ocr_backends')}"
+        )
+
+        api_log_path = temp_dir / "core-api.log"
+        api_log_file = api_log_path.open("w", encoding="utf-8")
+        api_env = {
+            **os.environ,
+            "ASPNETCORE_ENVIRONMENT": "Production",
+            "ASPNETCORE_URLS": api_base_url,
+            "Database__Provider": "Sqlite",
+            "Database__ConnectionString": f"Data Source={sqlite_db_path}",
+            "Database__AutoCreate": "true",
+            "Storage__RootPath": str(storage_dir),
+            "AiEngine__BaseUrl": ai_base_url,
+            "DemoSeed__Enabled": "true",
+            "DemoSeed__SampleDocumentsPath": str(SAMPLE_DOCS_DIR),
+            "Jwt__SigningKey": "DocuMind-E2E-Live-Integration-Signing-Key-2026-Secure!",
+        }
+        print(f"[0/6] Starting live .NET 9 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
+        api_proc = subprocess.Popen(
+            [
+                "dotnet",
+                "run",
+                "--no-build",
+                "--no-launch-profile",
+                "--project",
+                str(CORE_API_CSPROJ),
+            ],
+            cwd=str(REPO_ROOT),
+            env=api_env,
+            stdout=api_log_file,
+            stderr=subprocess.STDOUT,
+        )
+        api_health = wait_for_health(f"{api_base_url}/health", "core-api", api_proc, api_log_path, timeout_sec=180.0)
+        print(f"      core-api healthy! status={api_health.get('status')}")
+
+        with httpx.Client(base_url=api_base_url, timeout=60.0) as client:
+            # 1. Login with seeded demo user & inspect pre-seeded folder
+            print("[1/6] Verifying demo login and seeded 'Sample Documents' folder...")
+            login_resp = client.post(
+                "/api/auth/login",
+                json={"usernameOrEmail": "demo@documind.local", "password": "Demo1234!"},
+            )
+            assert login_resp.status_code == 200, f"Login failed: {login_resp.status_code} {login_resp.text}"
+            auth_data = login_resp.json()
+            demo_token = auth_data["accessToken"]
+            demo_headers = {"Authorization": f"Bearer {demo_token}"}
+
+            folders_resp = client.get("/api/folders", headers=demo_headers)
+            assert folders_resp.status_code == 200, f"Get folders failed: {folders_resp.text}"
+            folders = folders_resp.json()
+            sample_folder = next((f for f in folders if f["name"] == "Sample Documents"), None)
+            assert sample_folder is not None, f"'Sample Documents' folder missing: {folders}"
+            assert sample_folder["documentCount"] == 4, (
+                f"Expected 4 seeded documents in 'Sample Documents', got {sample_folder['documentCount']}"
+            )
+            folder_id = sample_folder["id"]
+
+            folder_docs_resp = client.get(f"/api/folders/{folder_id}/documents", headers=demo_headers)
+            assert folder_docs_resp.status_code == 200, folder_docs_resp.text
+            seeded_docs = folder_docs_resp.json()
+            assert len(seeded_docs) == 4, f"Expected 4 seeded document summaries, got {len(seeded_docs)}"
+            print(
+                "      Seeded documents: "
+                + ", ".join(f"{d['originalFileName']} -> {d['predictedType']} ({d['confidence']:.2f})" for d in seeded_docs)
+            )
+
+            # 2. Verify multimodal ID card analysis (face detection + IdCard + normalized boxes + page image)
+            print("[2/6] Verifying multimodal analysis on seeded id-driver-license.png...")
+            id_summary = next((d for d in seeded_docs if d["originalFileName"] == "id-driver-license.png"), None)
+            assert id_summary is not None, "id-driver-license.png not found in seeded documents"
+
+            id_detail_resp = client.get(f"/api/documents/{id_summary['id']}", headers=demo_headers)
+            assert id_detail_resp.status_code == 200, id_detail_resp.text
+            id_detail = id_detail_resp.json()
+            assert id_detail["hasFace"] is True, f"Expected hasFace == True on driver license, got {id_detail}"
+            assert id_detail["faceCount"] >= 1, f"Expected faceCount >= 1, got {id_detail['faceCount']}"
+            assert id_detail["predictedType"] == "IdCard", (
+                f"Expected predictedType == 'IdCard', got {id_detail['predictedType']}"
+            )
+            assert len(id_detail["pages"]) == 1
+            id_lines = id_detail["pages"][0]["lines"]
+            assert len(id_lines) > 0, "Expected non-empty OCR lines on id-driver-license.png"
+            for ln in id_lines:
+                assert 0.0 <= ln["x1"] <= 1.0 and 0.0 <= ln["y1"] <= 1.0, f"Unnormalized box start: {ln}"
+                assert 0.0 <= ln["x2"] <= 1.0 and 0.0 <= ln["y2"] <= 1.0, f"Unnormalized box end: {ln}"
+                assert ln["x2"] >= ln["x1"] and ln["y2"] >= ln["y1"], f"Inverted bounding box: {ln}"
+
+            page_img_resp = client.get(
+                f"/api/documents/{id_summary['id']}/pages/1/image",
+                params={"access_token": demo_token},
+            )
+            assert page_img_resp.status_code == 200, f"Page image fetch failed: {page_img_resp.status_code}"
+            assert page_img_resp.headers.get("content-type", "").startswith("image/"), (
+                f"Unexpected content-type: {page_img_resp.headers.get('content-type')}"
+            )
+            assert len(page_img_resp.content) > 1024, "Page image bytes unexpectedly small"
+            print(
+                f"      id-driver-license.png verified: predictedType={id_detail['predictedType']}, "
+                f"hasFace={id_detail['hasFace']}, lines={len(id_lines)}, imageBytes={len(page_img_resp.content)}"
+            )
+
+            # 3. Upload a fresh document (`sample-documents/form-application.jpg`)
+            print("[3/6] Uploading fresh sample-documents/form-application.jpg via POST /api/documents...")
+            form_sample_path = SAMPLE_DOCS_DIR / "form-application.jpg"
+            with form_sample_path.open("rb") as f:
+                upload_resp = client.post(
+                    "/api/documents",
+                    headers=demo_headers,
+                    data={"folderId": folder_id, "languageHint": "auto"},
+                    files=[("files", ("form-application.jpg", f, "image/jpeg"))],
+                )
+            assert upload_resp.status_code in (200, 201), (
+                f"Upload failed: {upload_resp.status_code} {upload_resp.text}"
+            )
+            uploaded_list = upload_resp.json()
+            assert len(uploaded_list) == 1
+            uploaded_doc = uploaded_list[0]
+            uploaded_id = uploaded_doc["id"]
+            uploaded_lines = uploaded_doc["pages"][0]["lines"]
+            assert len(uploaded_lines) > 0, "Expected non-empty OCR lines on uploaded form"
+            assert isinstance(uploaded_doc["extractedFields"], dict) and len(uploaded_doc["extractedFields"]) > 0, (
+                f"Expected structured extractedFields dict, got {uploaded_doc['extractedFields']}"
+            )
+            print(
+                f"      Uploaded doc {uploaded_id}: predictedType={uploaded_doc['predictedType']}, "
+                f"lines={len(uploaded_lines)}, extractedFieldKeys={list(uploaded_doc['extractedFields'].keys())}"
+            )
+
+            # 4. Lock acquisition, line editing, second-user 409 lock conflict, and unlock
+            print("[4/6] Testing collaborative edit lock, line editing, and 2nd-user 409 Conflict...")
+            lock_resp = client.post(f"/api/documents/{uploaded_id}/lock", headers=demo_headers)
+            assert lock_resp.status_code == 200, f"Lock failed: {lock_resp.status_code} {lock_resp.text}"
+            assert lock_resp.json()["isLocked"] is True
+
+            first_line = uploaded_lines[0]
+            edited_first_text = f"{first_line['text']} [E2E Verified Form Token 2026]"
+            edit_payload = {
+                "lines": [
+                    {
+                        "id": ln["id"],
+                        "text": edited_first_text if idx == 0 else ln["text"],
+                    }
+                    for idx, ln in enumerate(uploaded_lines)
+                ]
+            }
+            edit_resp = client.put(
+                f"/api/documents/{uploaded_id}/lines",
+                headers=demo_headers,
+                json=edit_payload,
+            )
+            assert edit_resp.status_code == 200, f"Update lines failed: {edit_resp.status_code} {edit_resp.text}"
+            edited_doc = edit_resp.json()
+            assert edited_doc["pages"][0]["lines"][0]["text"] == edited_first_text
+
+            reg_resp = client.post(
+                "/api/auth/register",
+                json={
+                    "username": "reviewer2",
+                    "email": "reviewer2@documind.local",
+                    "firstName": "Second",
+                    "lastName": "Reviewer",
+                    "password": "Reviewer2Password!",
+                },
+            )
+            assert reg_resp.status_code == 200, f"Second user register failed: {reg_resp.text}"
+            second_headers = {"Authorization": f"Bearer {reg_resp.json()['accessToken']}"}
+
+            conflict_lock_resp = client.post(f"/api/documents/{uploaded_id}/lock", headers=second_headers)
+            assert conflict_lock_resp.status_code == 409, (
+                f"Expected 409 Conflict on second user lock attempt, got {conflict_lock_resp.status_code}"
+            )
+            conflict_edit_resp = client.put(
+                f"/api/documents/{uploaded_id}/lines",
+                headers=second_headers,
+                json=edit_payload,
+            )
+            assert conflict_edit_resp.status_code == 409, (
+                f"Expected 409 Conflict on second user edit attempt, got {conflict_edit_resp.status_code}"
+            )
+
+            unlock_resp = client.post(f"/api/documents/{uploaded_id}/unlock", headers=demo_headers)
+            assert unlock_resp.status_code == 200, f"Unlock failed: {unlock_resp.status_code} {unlock_resp.text}"
+            assert unlock_resp.json()["isLocked"] is False
+            print("      Lock acquired, line edit persisted & re-classified, 2nd user blocked with 409, lock released!")
+
+            # 5. Active Learning confirmation, SHA-256 deduplication, model retrain, and metrics check
+            print("[5/6] Testing Active Learning confirmation, SHA-256 deduplication, retrain, and ML metrics...")
+            metrics_before = client.get("/api/ml/metrics", headers=demo_headers).json()
+            version_before = metrics_before["modelVersion"]
+
+            confirm1_resp = client.post(
+                f"/api/documents/{uploaded_id}/confirm-type",
+                headers=demo_headers,
+                json={"confirmedType": "Form"},
+            )
+            assert confirm1_resp.status_code == 200, f"First confirm-type failed: {confirm1_resp.text}"
+            confirm1_data = confirm1_resp.json()
+            assert confirm1_data["document"]["isConfirmed"] is True
+            assert confirm1_data["document"]["confirmedType"] == "Form"
+            assert confirm1_data["activeLearning"]["accepted"] is True
+            assert confirm1_data["activeLearning"]["deduplicated"] is False
+
+            confirm2_resp = client.post(
+                f"/api/documents/{uploaded_id}/confirm-type",
+                headers=demo_headers,
+                json={"confirmedType": "Form"},
+            )
+            assert confirm2_resp.status_code == 200, f"Second confirm-type failed: {confirm2_resp.text}"
+            confirm2_data = confirm2_resp.json()
+            assert confirm2_data["activeLearning"]["deduplicated"] is True, (
+                f"Expected activeLearning.deduplicated == True on repeat submit, got {confirm2_data['activeLearning']}"
+            )
+
+            retrain_resp = client.post("/api/ml/retrain", headers=demo_headers)
+            assert retrain_resp.status_code == 200, f"Retrain failed: {retrain_resp.status_code} {retrain_resp.text}"
+            retrained_metrics = retrain_resp.json()
+            assert retrained_metrics["modelVersion"] != version_before, (
+                f"Expected new model version after retrain (was {version_before}, got {retrained_metrics['modelVersion']})"
+            )
+
+            metrics_resp = client.get("/api/ml/metrics", headers=demo_headers)
+            assert metrics_resp.status_code == 200, metrics_resp.text
+            metrics = metrics_resp.json()
+            assert metrics["macroF1"] >= 0.85, f"Expected macroF1 >= 0.85, got {metrics['macroF1']}"
+            cm = metrics["confusionMatrix"]
+            assert len(cm) == 3 and all(len(row) == 3 for row in cm), f"Expected 3x3 confusion matrix, got {cm}"
+            assert metrics["activeLearningSamples"] == 1, (
+                f"Expected activeLearningSamples == 1, got {metrics['activeLearningSamples']}"
+            )
+            print(
+                f"      Active Learning + Retrain verified: {version_before} -> {metrics['modelVersion']}, "
+                f"macroF1={metrics['macroF1']:.4f}, accuracy={metrics['accuracy']:.4f}, activeSamples=1 (dedup verified)"
+            )
+
+            # 6. Export Markdown
+            print("[6/6] Verifying Markdown document export (GET /api/documents/{id}/export?format=md)...")
+            export_resp = client.get(
+                f"/api/documents/{uploaded_id}/export",
+                params={"format": "md"},
+                headers=demo_headers,
+            )
+            assert export_resp.status_code == 200, f"Markdown export failed: {export_resp.status_code}"
+            md_body = export_resp.text
+            assert "# form-application.jpg" in md_body, f"Unexpected Markdown header: {md_body[:200]}"
+            assert "## Metadata" in md_body and "## OCR Text" in md_body
+            assert "[E2E Verified Form Token 2026]" in md_body
+            print(f"      Markdown export verified ({len(md_body)} chars)!")
+
+        print("\nALL 6 END-TO-END LIVE INTEGRATION CHECKS PASSED SUCCESSFULLY!")
+        return 0
+
+    finally:
+        terminate_process_tree(api_proc)
+        terminate_process_tree(ai_proc)
+        if api_log_file is not None:
+            api_log_file.close()
+        if ai_log_file is not None:
+            ai_log_file.close()
+        for _ in range(5):
+            try:
+                shutil.rmtree(temp_dir)
+                break
+            except OSError:
+                time.sleep(0.5)
+        else:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

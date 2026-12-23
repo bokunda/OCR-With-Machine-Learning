@@ -1,0 +1,37 @@
+# Orchestration scratch
+.superpowers/
+
+# .NET
+.vs/
+[Bb]in/
+[Oo]bj/
+packages/
+*.user
+*.suo
+*.db
+*.db-shm
+*.db-wal
+services/core-api/storage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+services/ai-engine/data/models/*.joblib
+services/ai-engine/data/models/*.json
+services/ai-engine/data/active_learning.jsonl
+
+# Node / Web
+node_modules/
+dist/
+web/dist/
+*.tsbuildinfo
+
+# OS / Env
+.DS_Store
+Thumbs.db
+.env
+.env.local

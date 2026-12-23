@@ -1,0 +1,44 @@
+namespace DocuMind.Domain.Entities;
+
+public class Document
+{
+    public Guid Id { get; set; }
+    public Guid FolderId { get; set; }
+    public VirtualFolder? Folder { get; set; }
+
+    public string OriginalFileName { get; set; } = string.Empty;
+    public string StoredFilePath { get; set; } = string.Empty;
+    public string MimeType { get; set; } = string.Empty;
+    public long FileSizeBytes { get; set; }
+    public int PageCount { get; set; }
+    public string LanguageHint { get; set; } = "auto";
+
+    public DocumentStatus Status { get; set; } = DocumentStatus.Pending;
+    public string? ErrorMessage { get; set; }
+
+    public bool HasFace { get; set; }
+    public int FaceCount { get; set; }
+
+    public DocumentCategory PredictedType { get; set; } = DocumentCategory.Unknown;
+    public double Confidence { get; set; }
+    public string ProbabilitiesJson { get; set; } = "{}";
+    public string ExplainabilityJson { get; set; } = "{}";
+    public string ExtractedFieldsJson { get; set; } = "{}";
+
+    public DocumentCategory? ConfirmedType { get; set; }
+    public bool IsConfirmed { get; set; }
+    public string ModelVersion { get; set; } = "v1";
+
+    public Guid UploadedByUserId { get; set; }
+    public User? UploadedByUser { get; set; }
+
+    public Guid? LockedByUserId { get; set; }
+    public User? LockedByUser { get; set; }
+    public DateTime? LockAcquiredAtUtc { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public ICollection<DocumentPage> Pages { get; set; } = new List<DocumentPage>();
+    public ICollection<OcrLine> Lines { get; set; } = new List<OcrLine>();
+}

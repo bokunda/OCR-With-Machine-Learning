@@ -1,0 +1,45 @@
+# Production overlay: HTTPS through Caddy, mandatory secrets, no directly published app port.
+# Usage: see docs/DEPLOYMENT.md. Requires Docker Compose 2.24+ (for !reset).
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+  ai-engine:
+    <<: *logging
+
+  core-api:
+    <<: *logging
+    environment:
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      DemoSeed__Enabled: ${DEMO_SEED_ENABLED:-true}
+
+  web:
+    <<: *logging
+    ports: !reset []
+
+  caddy:
+    <<: *logging
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN in .env} --to web:80
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddydata:/data
+
+volumes:
+  caddydata:
