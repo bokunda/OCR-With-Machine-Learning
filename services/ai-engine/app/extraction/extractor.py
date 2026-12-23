@@ -117,8 +117,9 @@ def _extract_id_card(full_text: str, lines: list[str], dates: list[str]) -> dict
         doc_num = _match_unseparated_id_number(lines, number_labels)
     if not doc_num:
         # Drop dates first so that "Expires08/31/2021" does not yield "EXPIRES08".
-        code_match = _ID_CODE_RE.search(_DATE_RE.sub(" ", full_text).upper())
-        doc_num = code_match.group(0) if code_match else None
+        # Fewer than 4 digits is more likely a stamp such as "AUG-78" than a document number.
+        candidates = _ID_CODE_RE.findall(_DATE_RE.sub(" ", full_text).upper())
+        doc_num = next((code for code in candidates if sum(ch.isdigit() for ch in code) >= 4), None)
 
     dob_raw = _match_labeled_date(lines, ("Date of Birth", "DOB", "Datum rođenja", "Datum rodjenja", "Datum"))
     dob: str | None = None

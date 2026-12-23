@@ -123,6 +123,11 @@ def test_extract_id_card_never_reports_a_label_or_date_as_document_number():
     assert extract_fields("IdCard", "\n".join(lines), lines)["document_number"] is None
 
 
+def test_extract_id_card_skips_short_stamps_when_number_label_is_misread():
+    lines = ["D 123 456 789", "AUG-78", "ABC3456789"]
+    assert extract_fields("IdCard", "\n".join(lines), lines)["document_number"] == "ABC3456789"
+
+
 def test_dates_are_not_matched_inside_longer_digit_runs():
     text = "Ref 9912/12/20201 Published March10,2026"
     assert extract_fields("Document", text, [text])["dates"] == ["March10,2026"]

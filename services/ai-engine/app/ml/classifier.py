@@ -161,7 +161,7 @@ class DocumentClassifier:
             accuracy = float(accuracy_score(y, y_pred))
             macro_f1 = float(f1_score(y, y_pred, labels=LABELS, average="macro", zero_division=0))
             precisions, recalls, f1s, supports = precision_recall_fscore_support(
-                y, y_pred, labels=LABELS, zero_division=0
+                y, y_pred, labels=LABELS, average=None, zero_division=0
             )
             cm = confusion_matrix(y, y_pred, labels=LABELS).tolist()
 

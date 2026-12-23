@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 
 
-def preprocess_for_ocr(bgr_image: np.ndarray) -> np.ndarray:
+def preprocess_for_ocr(bgr_image: np.ndarray, *, upscale_small: bool = True) -> np.ndarray:
     """Prepare a BGR image for OCR while preserving normalized coordinate geometry."""
     if bgr_image is None or bgr_image.size == 0:
         raise ValueError("Cannot preprocess an empty image.")
@@ -14,7 +14,7 @@ def preprocess_for_ocr(bgr_image: np.ndarray) -> np.ndarray:
         img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
 
     h, w = img.shape[:2]
-    if max(h, w) < 600:
+    if upscale_small and max(h, w) < 600:
         img = cv2.resize(img, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
