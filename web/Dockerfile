@@ -5,7 +5,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+# Files from public/ keep the permissions of the checkout, and nginx has to read them whatever those are.
+RUN npm run build && chmod -R a+rX dist
 
 FROM nginx:1.27-alpine AS runtime
 COPY nginx.conf /etc/nginx/templates/default.conf.template
