@@ -28,6 +28,7 @@ services/ai-engine/data/active_learning.jsonl
 node_modules/
 dist/
 web/dist/
+web/dist-ssr/
 *.tsbuildinfo
 
 # OS / Env

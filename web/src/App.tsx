@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { DocumentStudioPage } from './pages/DocumentStudioPage';
+import { LandingPage } from './pages/LandingPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { SearchPage } from './pages/SearchPage';
 import { WorkspacePage } from './pages/WorkspacePage';
@@ -30,6 +31,14 @@ export function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          <Route
+            path="/"
+            element={
+              <PublicOnlyRoute>
+                <LandingPage />
+              </PublicOnlyRoute>
+            }
+          />
           <Route
             path="/auth"
             element={

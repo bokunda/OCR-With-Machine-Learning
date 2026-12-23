@@ -1,6 +1,6 @@
 import { useState, type ComponentProps, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { Confidence } from '../components/common/CategoryBadge';
 import { Wordmark } from '../components/common/Wordmark';
@@ -111,7 +111,9 @@ export function AuthPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.35fr_1fr]">
       <section className="flex min-w-0 flex-col px-4 py-6 sm:px-10 lg:py-10">
-        <Wordmark className="self-start text-4xl" />
+        <Link to="/" aria-label="GlyphLedger" className="self-start">
+          <Wordmark className="text-4xl" />
+        </Link>
 
         <h1 className="heading mt-12 text-[clamp(2.75rem,6.6vw,7.5rem)] lg:mt-auto">
           Every line read.
