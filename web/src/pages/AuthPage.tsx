@@ -1,8 +1,38 @@
-import { useState, type FormEvent } from 'react';
-import { FileScan, Loader2, Sparkles } from 'lucide-react';
+import { useState, type ComponentProps, type FormEvent } from 'react';
+import { Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
+import { Confidence } from '../components/common/CategoryBadge';
+import { Wordmark } from '../components/common/Wordmark';
 import { useAuth } from '../context/AuthContext';
+
+// Actual readings of sample-documents/, produced by the bundled OCR engine.
+const SPECIMEN = [
+  { text: 'Ponovo uživajte u hrani!', confidence: 1 },
+  { text: 'učestvuju u razgradnji i', confidence: 0.997 },
+  { text: 'Expires 08/31/2021', confidence: 0.993 },
+  { text: 'MICHAEL, M', confidence: 0.968 },
+];
+
+function Field({
+  id,
+  label,
+  onValue,
+  ...input
+}: {
+  id: string;
+  label: string;
+  onValue: (value: string) => void;
+} & Omit<ComponentProps<'input'>, 'id' | 'onChange'>) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-semibold text-soft">
+        {label}
+      </label>
+      <input id={id} required onChange={(e) => onValue(e.target.value)} className="field" {...input} />
+    </div>
+  );
+}
 
 export function AuthPage() {
   const { login, register } = useAuth();
@@ -71,197 +101,148 @@ export function AuthPage() {
     }
   };
 
+  const busy = submitting || demoLoading;
+
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    setError(null);
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,_rgba(79,70,229,0.18),_transparent_55%),_#020617] px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-7 shadow-2xl shadow-black/50 backdrop-blur">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white shadow-lg shadow-indigo-500/25">
-            <FileScan className="h-6 w-6" />
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-white">GlyphLedger</h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Intelligent OCR, Computer Vision &amp; Active Learning Document Platform
-          </p>
-        </div>
+    <div className="grid min-h-screen lg:grid-cols-[1.35fr_1fr]">
+      <section className="flex min-w-0 flex-col px-4 py-6 sm:px-10 lg:py-10">
+        <Wordmark className="self-start text-4xl" />
 
-        {/* 1-Click Demo CTA */}
-        <button
-          type="button"
-          onClick={() => void handleDemoAccount()}
-          disabled={demoLoading || submitting}
-          className="mb-5 flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {demoLoading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Sparkles className="h-4 w-4 text-indigo-300" />
-          )}
-          <span>Continue with 1-Click Demo Account</span>
-        </button>
+        <h1 className="heading mt-12 text-[clamp(2.75rem,6.6vw,7.5rem)] lg:mt-auto">
+          Every line read.
+          <br />
+          Every doubt marked.
+        </h1>
+        <p className="mt-5 max-w-[46ch] text-xl text-soft">
+          Upload a scan or a PDF. GlyphLedger reads the text, shows how sure it is of each line, and
+          learns from your corrections.
+        </p>
 
-        <div className="mb-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
-          <div className="h-px flex-1 bg-slate-800" />
-          <span>or sign in with credentials</span>
-          <div className="h-px flex-1 bg-slate-800" />
-        </div>
-
-        {/* Mode Switch */}
-        <div className="mb-4 grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-              mode === 'login' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-              mode === 'register'
-                ? 'bg-slate-800 text-white shadow'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Create Account
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-          {mode === 'login' ? (
-            <div>
-              <label
-                htmlFor="login-identifier"
-                className="mb-1 block text-xs font-medium text-slate-300"
-              >
-                Username or Email
-              </label>
-              <input
-                id="login-identifier"
-                type="text"
-                required
-                value={usernameOrEmail}
-                onChange={(e) => setUsernameOrEmail(e.target.value)}
-                placeholder="demo@glyphledger.local"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
-              />
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="reg-first"
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    First Name
-                  </label>
-                  <input
-                    id="reg-first"
-                    type="text"
-                    required
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="reg-last"
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Last Name
-                  </label>
-                  <input
-                    id="reg-last"
-                    type="text"
-                    required
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-              <div>
-                <label
-                  htmlFor="reg-username"
-                  className="mb-1 block text-xs font-medium text-slate-300"
+        <ol className="mt-10 mb-4 max-w-3xl border-t-2 border-ink lg:mb-auto" aria-label="Sample readings">
+          {SPECIMEN.map((line, idx) => (
+            <li
+              key={line.text}
+              className="flex items-center gap-4 border-b border-rule py-2"
+            >
+              <span className="w-6 shrink-0 text-right font-mono text-xs text-soft">{idx + 1}</span>
+              <span className="min-w-0 flex-1 border-l-[5px] border-double border-margin pl-4">
+                <span
+                  className="read-line inline-block max-w-full truncate bg-marker px-1.5 font-mono text-sm sm:text-base"
+                  style={{ animationDelay: `${200 + idx * 260}ms` }}
                 >
-                  Username
-                </label>
-                <input
+                  {line.text}
+                </span>
+              </span>
+              <Confidence value={line.confidence} />
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="flex flex-col justify-center border-t-2 border-ink bg-sheet px-4 py-10 sm:px-12 lg:border-t-0 lg:border-l-2">
+        <div className="mx-auto w-full max-w-md">
+          <h2 className="heading text-5xl">{mode === 'login' ? 'Sign in' : 'Create an account'}</h2>
+
+          <form onSubmit={(e) => void handleSubmit(e)} className="mt-8 space-y-5">
+            {mode === 'login' ? (
+              <Field
+                id="login-identifier"
+                label="Username or email"
+                autoComplete="username"
+                value={usernameOrEmail}
+                onValue={setUsernameOrEmail}
+              />
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-5">
+                  <Field
+                    id="reg-first"
+                    label="First name"
+                    autoComplete="given-name"
+                    value={firstName}
+                    onValue={setFirstName}
+                  />
+                  <Field
+                    id="reg-last"
+                    label="Last name"
+                    autoComplete="family-name"
+                    value={lastName}
+                    onValue={setLastName}
+                  />
+                </div>
+                <Field
                   id="reg-username"
-                  type="text"
-                  required
+                  label="Username"
+                  autoComplete="username"
                   minLength={3}
                   maxLength={40}
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
+                  onValue={setUsername}
                 />
-              </div>
-              <div>
-                <label
-                  htmlFor="reg-email"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Email
-                </label>
-                <input
+                <Field
                   id="reg-email"
+                  label="Email"
                   type="email"
-                  required
+                  autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
+                  onValue={setEmail}
                 />
-              </div>
-            </>
-          )}
-
-          <div>
-            <label
-              htmlFor="auth-password"
-              className="mb-1 block text-xs font-medium text-slate-300"
-            >
-              Password
-            </label>
-            <input
+              </>
+            )}
+            <Field
               id="auth-password"
+              label={mode === 'register' ? 'Password, at least 8 characters' : 'Password'}
               type="password"
-              required
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
               minLength={mode === 'register' ? 8 : 1}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
+              onValue={setPassword}
             />
+
+            {error && (
+              <div role="alert" className="notice notice-error">
+                {error}
+              </div>
+            )}
+
+            <button type="submit" disabled={busy} className="btn btn-solid w-full text-lg">
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {mode === 'login' ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+
+          <p className="mt-4 text-soft">
+            {mode === 'login' ? 'No account yet? ' : 'Already have an account? '}
+            <button
+              type="button"
+              onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
+              className="link text-ink"
+            >
+              {mode === 'login' ? 'Create one' : 'Sign in'}
+            </button>
+          </p>
+
+          <div className="mt-10 border-t border-rule pt-6">
+            <button
+              type="button"
+              onClick={() => void handleDemoAccount()}
+              disabled={busy}
+              className="btn w-full text-lg"
+            >
+              {demoLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+              Open the demo account
+            </button>
+            <p className="mt-2 text-sm text-soft">
+              Four sample documents, already read. The demo is shared, so don’t upload anything private.
+            </p>
           </div>
-
-          {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting || demoLoading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{mode === 'login' ? 'Sign In' : 'Create Account'}</span>
-          </button>
-        </form>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -1,11 +1,11 @@
-# GlyphLedger — Hybrid .NET 9 & Python Document AI Platform
+# GlyphLedger — Hybrid .NET 10 & Python Document AI Platform
 
 [![CI](https://github.com/bokunda/glyphledger/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
-![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet&logoColor=white)
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
+![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1120)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)
 
@@ -13,28 +13,28 @@
 
 Users organize scanned images and multi-page PDFs into virtual folders, inspect confidence-colored OCR and face-detection bounding boxes side-by-side with recognized lines, acquire real-time WebSocket edit locks via **ASP.NET Core SignalR**, extract structured key-value fields (`ID Card`, `Form`, `Document`), and feed human-verified classifications back into a **SHA-256 deduplicated, versioned scikit-learn Active Learning pipeline** — with **zero paid external API keys required**.
 
-> **Historical Context:** Originally created as a 2018 software engineering internship project (preserved intact on branch `legacy-2018` at commit `1053b81`), this repository has been completely re-architected from the ground up into a polyglot `.NET 9 + Python FastAPI + React 19` production reference architecture.
+> **Historical Context:** Originally created as a 2018 software engineering internship project (preserved intact on branch `legacy-2018` at commit `1053b81`), this repository has been completely re-architected from the ground up into a polyglot `.NET 10 + Python FastAPI + React 19` production reference architecture.
 
 ---
 
 ## Screenshots
 
-**Document Studio** — OCR boxes colored by confidence, detected faces, and an editable line list kept in sync, here with the edit lock held:
+**Document Studio** — OCR boxes colored by confidence, detected faces, and an editable line list kept in sync. The yellow marker shows the same line on both sides:
 
 ![Document Studio showing a sample driver license with OCR and face boxes next to the recognized lines](docs/screenshots/document-studio.png)
 
-**Workspace** — virtual folders with the predicted type and confidence of every document:
+**Documents** — folders with the predicted type and confidence of every document:
 
 ![Workspace with four analyzed sample documents](docs/screenshots/workspace.png)
 
-**ML Analytics** — cross-validated metrics, confusion matrix, and model version history:
+**Model** — cross-validated accuracy, where the classifier goes wrong, and its version history:
 
-![ML Analytics dashboard with per-class metrics and a confusion matrix](docs/screenshots/ml-analytics.png)
+![Model page with the accuracy, a confusion matrix and per-class metrics](docs/screenshots/ml-analytics.png)
 
 <details>
-<summary><strong>Classification and extracted fields</strong></summary>
+<summary><strong>Extracted fields</strong></summary>
 
-<img src="docs/screenshots/extracted-fields.png" alt="Classification probabilities and the document number and dates extracted from the sample driver license" width="560">
+![Document number and dates extracted from the sample driver license](docs/screenshots/extracted-fields.png)
 
 </details>
 
@@ -42,13 +42,13 @@ Users organize scanned images and multi-page PDFs into virtual folders, inspect 
 
 ## 1-Command Quickstart (Docker Compose)
 
-Boot **PostgreSQL 16**, the **Python FastAPI AI Engine** (pre-installed with ONNX RapidOCR + multilingual Tesseract `eng`/`srp`/`srp_latn`/`fra`), the **.NET 9 Core API + SignalR Hub**, and the **React 19 + Nginx Reverse Proxy** with a single command:
+Boot **PostgreSQL 16**, the **Python FastAPI AI Engine** (pre-installed with ONNX RapidOCR + multilingual Tesseract `eng`/`srp`/`srp_latn`/`fra`), the **.NET 10 Core API + SignalR Hub**, and the **React 19 + Nginx Reverse Proxy** with a single command:
 
 ```bash
 docker compose up --build
 ```
 
-Once healthy, open **[http://localhost:8080](http://localhost:8080)** and click **"Continue with 1-Click Demo Account"** (or use the seeded reviewer credentials below):
+Once healthy, open **[http://localhost:8080](http://localhost:8080)** and click **"Open the demo account"** (or use the seeded reviewer credentials below):
 
 | Field | Value |
 | --- | --- |
@@ -65,15 +65,15 @@ The original 2018 codebase (`legacy-2018`) established the core product vision �
 
 | Dimension | `legacy-2018` (2018 Internship Monolith) | `2026` Hybrid Polyglot Architecture |
 | --- | --- | --- |
-| **Backend & Persistence** | ASP.NET MVC 5 (`.NET Framework 4.6.1`, Windows/IIS-only), EF6 Database-First `.edmx`, manual SQL script setup, fixed-width `nchar(255)` columns requiring `.Trim()` everywhere. | **.NET 9 Clean Architecture** (`Domain`, `Application`, `Infrastructure`, `Api`), cross-platform Kestrel, EF Core 9 Code-First supporting **PostgreSQL 16** (Docker) and **SQLite** (zero-Docker local dev). |
+| **Backend & Persistence** | ASP.NET MVC 5 (`.NET Framework 4.6.1`, Windows/IIS-only), EF6 Database-First `.edmx`, manual SQL script setup, fixed-width `nchar(255)` columns requiring `.Trim()` everywhere. | **.NET 10 Clean Architecture** (`Domain`, `Application`, `Infrastructure`, `Api`), cross-platform Kestrel, EF Core 10 Code-First supporting **PostgreSQL 16** (Docker) and **SQLite** (zero-Docker local dev). |
 | **ML Inference Latency** | **Retrained 11 SVMs from CSV on every single classification request** via `libsvm.net` (Java LIBSVM transpiled through IKVM bytecode) + offline GNU Octave scripts. | **Stateful Python FastAPI AI Microservice**: `TfidfVectorizer(1..2)` + Platt-calibrated `CalibratedClassifierCV(LinearSVC)` warmed at startup (`< 10 ms` in-memory inference) with versioned `.joblib` artifacts (`v1`, `v2`, ...). |
 | **Multimodal Vision & Face Evidence** | Emgu.CV Haar cascade stored face hits in a transient per-request field (`FaceFlag`) that was **lost across HTTP requests** when users later clicked *Classify*. | OpenCV frontal face detection returns normalized `[0..1]` face bounding boxes persisted in `.NET` (`HasFace`, `FaceCount`, `FaceBoxesJson`), rendered live on the canvas, and fused into calibrated log-odds priors during re-classification. |
-| **OCR & Multilingual PDF Pipeline** | Manual C++ `tesseract`/`leptonica` DLLs copied into `C:\Program Files\IIS Express`; single-image uploads only; raw `<span>` HTML injected directly into saved OCR text. | Dual OCR backend: zero-dependency **ONNX PaddleOCR (`rapidocr-onnxruntime`)** + **Tesseract (`eng`, `srp`, `srp_latn`, `fra`)** auto-routing for Serbian Cyrillic, OpenCV CLAHE contrast + deskew preprocessing, and **PyMuPDF (`fitz`)** 200-DPI multi-page PDF rendering. |
+| **OCR & Multilingual PDF Pipeline** | Manual C++ `tesseract`/`leptonica` DLLs copied into `C:\Program Files\IIS Express`; single-image uploads only; raw `<span>` HTML injected directly into saved OCR text. | Dual OCR backend: zero-dependency **ONNX PaddleOCR (`rapidocr`, PP-OCRv6)** + **Tesseract (`eng`, `srp`, `srp_latn`, `fra`)** auto-routing for Serbian Cyrillic, OpenCV CLAHE contrast + deskew preprocessing, and **PyMuPDF (`fitz`)** 200-DPI multi-page PDF rendering. |
 | **Active Learning Integrity** | Appended raw unescaped OCR text directly to `data_train.csv` with no deduplication or evaluation metrics (vulnerable to CSV injection & train/test leakage). | **SHA-256 normalized-content deduplication** against both seed (`445` cleaned rows) and `active_learning.jsonl`, thread-safe hot-swapping, and **5-Fold Stratified Cross-Validation** reporting `Macro-F1`, `Accuracy`, per-class `Precision/Recall/F1`, and a `3x3 Confusion Matrix`. |
 | **Text Normalizer Correctness** | Regex ordering fused `$100` into `dollarnumber` (missing token boundary) and stripped non-ASCII characters. | Boundary-safe Unicode NFKC normalizer (`httpaddr`, `emailaddr`, `dollar`, `euro`, `number` always space-padded) preserving Cyrillic/Latin Unicode word tokens while remaining 100% compatible with the 2018 seed vocabulary. |
 | **Collaborative Edit Locking** | `LockUnlock` DB bit flag toggled via `beforeunload` AJAX — crashed tabs left documents **permanently deadlocked**. | **ASP.NET Core SignalR WebSockets (`/hubs/documents`)** tracking live viewer presence and connection ownership in-memory with 15-minute TTL fallback; closing a browser tab releases locks and broadcasts `LockUpdated` immediately. |
 | **Security Posture** | Plaintext SQL passwords, unauthenticated endpoints, state-mutating `GET` routes, raw filename/HTML DOM injection (XSS), arbitrary file uploads into `~/UsersData/`, ~580 MB of binaries committed to Git. | **PBKDF2-HMAC-SHA512** password hashing, **JWT Access + Rotated SHA-256 Refresh Tokens**, `[Authorize]` on all domain/ML routes, **magic-byte file signature validation** (`PNG/JPEG/WEBP/TIFF/PDF <= 20 MB`), UUID storage outside webroot, and strict React JSX escaping. |
-| **Frontend UX** | jQuery + Bootstrap 3 + static HTML `<map><area>` pixel coordinates that broke whenever the viewport resized. | **React 19 + TypeScript 5.8 + Vite 6 + Tailwind CSS 4**: responsive SVG overlay Document Studio (zoom, pan, confidence color coding, bidirectional hover/click line sync), structured field extraction cards, and an **ML Analytics Dashboard**. |
+| **Frontend UX** | jQuery + Bootstrap 3 + static HTML `<map><area>` pixel coordinates that broke whenever the viewport resized. | **React 19 + TypeScript 7 + Vite 8 + Tailwind CSS 4**: responsive SVG overlay Document Studio (zoom, pan, confidence color coding, bidirectional hover/click line sync), structured field extraction cards, and an **model quality page**. |
 
 ---
 
@@ -83,15 +83,15 @@ The original 2018 codebase (`legacy-2018`) established the core product vision �
 flowchart LR
     Browser["React 19 Document Studio (SVG Canvas + SignalR Client)"]
     Nginx["Nginx 1.27 Reverse Proxy (:8080)"]
-    CoreApi[".NET 9 Core API + SignalR Hub (:8080)"]
+    CoreApi[".NET 10 Core API + SignalR Hub (:8080)"]
     Postgres[("PostgreSQL 16 / SQLite")]
     Storage[("UUID File Storage Volume")]
-    AiEngine["Python 3.11 FastAPI AI Engine (:8000)"]
+    AiEngine["Python 3.14 FastAPI AI Engine (:8000)"]
     Models[("Versioned Joblib Models + Active Learning JSONL")]
 
     Browser -->|"HTTP /api/* & WS /hubs/documents"| Nginx
     Nginx -->|"Proxy /api/* & WebSocket Upgrade /hubs/*"| CoreApi
-    CoreApi -->|"EF Core 9"| Postgres
+    CoreApi -->|"EF Core 10"| Postgres
     CoreApi -->|"Magic-Byte Validated Streams"| Storage
     CoreApi -->|"Typed HttpClient (/v1/analyze, /v1/classify, /v1/train)"| AiEngine
     AiEngine -->|"Hot-Swap Model Artifacts (v1..vN)"| Models
@@ -102,7 +102,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant UI as React 19 Studio
-    participant API as .NET 9 Core API + SignalR
+    participant API as .NET 10 Core API + SignalR
     participant AI as Python FastAPI AI Engine
     participant DB as PostgreSQL / SQLite
 
@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## Key Engineering Highlights
 
-### 1. Enterprise .NET 9 Clean Architecture & Real-Time Collaboration (`services/core-api`)
+### 1. Enterprise .NET 10 Clean Architecture & Real-Time Collaboration (`services/core-api`)
 - **Strict Layer Separation:** `GlyphLedger.Domain` (entities & enums with zero framework dependencies) → `GlyphLedger.Application` (DTO contracts & service interfaces) → `GlyphLedger.Infrastructure` (EF Core persistence, magic-byte `FileSignatureValidator`, PBKDF2/JWT auth, thread-safe `InMemoryDocumentLockTracker`, `AiEngineHttpClient`, `DemoDataSeeder`) → `GlyphLedger.Api` (REST controllers & SignalR `DocumentLockHub`).
 - **Real-Time Presence & Resilient Locking:** Supports both SignalR WebSocket presence/locking (`/hubs/documents`) and REST locking (`/api/documents/{id}/lock`) enforced uniformly on `PUT /lines`, `POST /reanalyze`, and `POST /confirm-type` (`409 Conflict` when locked by another user, automatic release on socket disconnect or 15-minute TTL expiry).
 - **Protected Media Streaming:** Page raster images (`/api/documents/{id}/pages/{pageNumber}/image`) remain protected behind JWT authentication while supporting controlled `?access_token=` bearer extraction scoped exclusively to `/api/documents` and `/hubs/documents`.
@@ -141,8 +141,8 @@ sequenceDiagram
 - **Leak-Free Active Learning:** Normalizes submitted text and computes `SHA-256` content digests against all seed and active-learning samples so repeated confirmations never inflate cross-validation metrics.
 
 ### 3. Interactive React 19 SVG Document Studio & ML Analytics (`web`)
-- **Split-Screen SVG Bounding-Box Studio:** Renders normalized `[0..1]` OCR line overlays color-coded by recognition confidence (emerald `>= 85%`, amber `60–84%`, rose `< 60%`) alongside sky-blue `[Face]` detection boxes, with zoom (`50%–300%`), `90°` rotation, multi-page navigation, and bidirectional hover/click synchronization with the line editor.
-- **ML Analytics & Model Versioning Dashboard (`/analytics`):** Visualizes active model version, `5-Fold CV Accuracy`, `Macro-F1`, dataset composition (`Seed` vs. `Active Learning`), per-class precision/recall/F1 bars, a `3x3 Confusion Matrix` heatmap, version history, and one-click manual retraining.
+- **Split-Screen SVG Bounding-Box Studio:** Renders normalized `[0..1]` OCR line overlays color-coded by recognition confidence (green `>= 85%`, amber `60–84%`, red `< 60%`) alongside dashed `Face` detection boxes, with zoom (`50%–300%`), `90°` rotation, multi-page navigation, and bidirectional hover/click synchronization with the line editor.
+- **ML Analytics & Model Versioning Dashboard (`/analytics`):** Visualizes active model version, `5-Fold CV Accuracy`, `Macro-F1`, dataset composition (`Seed` vs. `Active Learning`), a per-class precision/recall/F1 table, a `3x3` confusion matrix, version history, and one-click manual retraining.
 
 ---
 
@@ -156,13 +156,13 @@ glyphledger/
 │   ├── prepare_seed_dataset.py     # Seed CSV cleaner & deduplicator (495 legacy rows -> 445 clean rows)
 │   └── e2e_smoke_test.py           # Live cross-service integration smoke test (ai-engine + core-api)
 ├── services/
-│   ├── ai-engine/                  # Python 3.11+ FastAPI OCR, Vision, Classification & Active Learning service
+│   ├── ai-engine/                  # Python 3.14 FastAPI OCR, Vision, Classification & Active Learning service
 │   │   ├── app/                    # api/, ocr/, vision/, ml/, extraction/
 │   │   ├── data/seed_dataset.csv   # Cleaned & deduplicated training corpus
 │   │   ├── tests/                  # pytest unit & API integration suite
 │   │   ├── Dockerfile
 │   │   └── pyproject.toml
-│   └── core-api/                   # .NET 9 Clean Architecture REST API + SignalR Hub
+│   └── core-api/                   # .NET 10 Clean Architecture REST API + SignalR Hub
 │       ├── src/                    # GlyphLedger.Domain, Application, Infrastructure, Api
 │       ├── tests/GlyphLedger.Tests/ # xUnit unit & WebApplicationFactory integration suite
 │       ├── Dockerfile
@@ -183,8 +183,8 @@ glyphledger/
 Every service runs natively on **Windows, macOS, and Linux** using **SQLite** and **ONNX RapidOCR** (no local PostgreSQL or Tesseract installation required):
 
 ### Prerequisites
-- **.NET 9 SDK** (`dotnet --version`)
-- **Python 3.11+** with **[`uv`](https://docs.astral.sh/uv/)** (`uv --version`)
+- **.NET 10 SDK** (`dotnet --version`)
+- **Python 3.14** with **[`uv`](https://docs.astral.sh/uv/)** (`uv --version`)
 - **Node.js 22+ / 24+** (`node --version`)
 
 ### 1. Start the Python AI Engine (`http://localhost:8000`)
@@ -194,7 +194,7 @@ uv sync
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### 2. Start the .NET 9 Core API (`http://localhost:5080`)
+### 2. Start the .NET 10 Core API (`http://localhost:5080`)
 In a second terminal (uses SQLite `glyphledger.db` and seeds `demo@glyphledger.local` / `Demo1234!` automatically in `Development`):
 ```bash
 dotnet run --project services/core-api/src/GlyphLedger.Api
@@ -220,7 +220,7 @@ Open **[http://localhost:5173](http://localhost:5173)** and sign in with `demo@g
 # 1. Python AI Engine unit & API suite (pytest)
 uv run --project services/ai-engine pytest -v
 
-# 2. .NET 9 Core API unit & WebApplicationFactory integration suite (xUnit)
+# 2. .NET 10 Core API unit & WebApplicationFactory integration suite (xUnit)
 dotnet test services/core-api/GlyphLedger.sln -p:TreatWarningsAsErrors=true
 
 # 3. React 19 Frontend component tests & production TypeScript/Vite build

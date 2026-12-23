@@ -1,5 +1,5 @@
-import { Lock, Save } from 'lucide-react';
-import { ConfidencePill } from '../common/CategoryBadge';
+import { Lock } from 'lucide-react';
+import { Confidence } from '../common/CategoryBadge';
 import type { OcrLineItemDto } from '../../types/api';
 
 interface OcrLinesEditorProps {
@@ -8,6 +8,7 @@ interface OcrLinesEditorProps {
   onChangeLine: (id: string, text: string) => void;
   hoveredLineIndex: number | null;
   onHoverLine: (lineIndex: number | null) => void;
+  onFocusLine?: (lineIndex: number | null) => void;
   disabled: boolean;
   lockedByOtherUsername?: string | null;
   onSave?: () => void;
@@ -21,6 +22,7 @@ export function OcrLinesEditor({
   onChangeLine,
   hoveredLineIndex,
   onHoverLine,
+  onFocusLine,
   disabled,
   lockedByOtherUsername,
   onSave,
@@ -28,80 +30,64 @@ export function OcrLinesEditor({
   hasUnsavedChanges = false,
 }: OcrLinesEditorProps) {
   return (
-    <div className="flex flex-col gap-3">
+    <div>
       {lockedByOtherUsername && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          <Lock className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>
-            <strong className="font-semibold">{`Locked by ${lockedByOtherUsername}`}</strong>
-            {' — line editing and saving are disabled until the lock is released.'}
-          </span>
-        </div>
+        <p className="notice border-fair">
+          <Lock className="mr-1.5 mb-0.5 inline h-4 w-4" />
+          <strong>{`Locked by ${lockedByOtherUsername}`}</strong>. You can edit once they finish.
+        </p>
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-slate-400">
-          {lines.length} {lines.length === 1 ? 'line' : 'lines'} on this page. Hover any row to
-          highlight its bounding box.
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-rule bg-sheet px-4 py-2.5 sm:px-6">
+        <p className="text-sm text-soft">
+          {hasUnsavedChanges ? 'You have unsaved corrections.' : 'Click any line to correct it.'}
         </p>
         {onSave && (
           <button
             type="button"
             onClick={onSave}
             disabled={disabled || saving}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className={hasUnsavedChanges ? 'btn btn-solid' : 'btn'}
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>{saving ? 'Saving...' : hasUnsavedChanges ? 'Save Changes *' : 'Save Changes'}</span>
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         )}
       </div>
 
       {lines.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 p-6 text-center text-sm text-slate-400">
-          No OCR text lines detected on this page.
-        </div>
+        <p className="px-6 py-10 text-soft">No text was found on this page.</p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <ol>
           {lines.map((line) => {
             const isHighlighted = hoveredLineIndex === line.lineIndex;
-            const currentValue = editedTexts[line.id] ?? line.text;
-
             return (
-              <div
+              <li
                 key={line.id}
                 data-testid={`ocr-line-row-${line.lineIndex}`}
                 data-highlighted={isHighlighted ? 'true' : 'false'}
                 onMouseEnter={() => onHoverLine(line.lineIndex)}
                 onMouseLeave={() => onHoverLine(null)}
-                className={`flex items-center gap-2.5 rounded-lg border p-2 transition ${
-                  isHighlighted
-                    ? 'border-cyan-400/70 bg-cyan-500/10 ring-1 ring-cyan-400/40'
-                    : 'border-slate-800 bg-slate-950/50 hover:border-slate-700'
-                }`}
+                className={`flex items-center border-b border-rule pr-3 sm:pr-5 ${isHighlighted ? 'bg-marker' : ''}`}
               >
-                <span className="w-8 shrink-0 text-center font-mono text-[11px] font-medium text-slate-400">
-                  L{line.lineIndex + 1}
+                <span className="w-12 shrink-0 pr-3 text-right font-mono text-xs text-soft">
+                  {line.lineIndex + 1}
                 </span>
-
                 <input
+                  id={`ocr-line-${line.lineIndex}`}
                   type="text"
                   aria-label={`OCR line ${line.lineIndex + 1}`}
-                  value={currentValue}
+                  value={editedTexts[line.id] ?? line.text}
                   disabled={disabled}
                   onChange={(e) => onChangeLine(line.id, e.target.value)}
-                  onFocus={() => onHoverLine(line.lineIndex)}
-                  onBlur={() => onHoverLine(null)}
-                  className="min-w-0 flex-1 rounded-md border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 outline-none transition focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-900/50 disabled:text-slate-400"
+                  onFocus={() => onFocusLine?.(line.lineIndex)}
+                  onBlur={() => onFocusLine?.(null)}
+                  className="min-w-0 flex-1 self-stretch border-l-[6px] border-double border-margin bg-transparent px-4 py-2.5 font-mono text-sm outline-none disabled:cursor-not-allowed disabled:text-soft"
                 />
-
-                <div className="shrink-0">
-                  <ConfidencePill confidence={line.confidence} />
-                </div>
-              </div>
+                <Confidence value={line.confidence} />
+              </li>
             );
           })}
-        </div>
+        </ol>
       )}
     </div>
   );

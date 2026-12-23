@@ -25,12 +25,12 @@ describe('UploadModal', () => {
     fireEvent.change(container.querySelector('input[type="file"]')!, {
       target: { files: [new File(['x'], 'bad.pdf'), new File(['x'], 'good.png')] },
     });
-    fireEvent.click(screen.getByRole('button', { name: /run pipeline \(2\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /upload 2 files/i }));
 
     await waitFor(() => expect(onUploaded).toHaveBeenCalledWith([{ id: 'good.png' }], true));
     expect(upload).toHaveBeenCalledTimes(2);
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByText("'bad.pdf' could not be read.")).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /run pipeline \(1\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /upload 1 file$/i })).toBeInTheDocument();
   });
 });

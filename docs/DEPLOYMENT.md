@@ -17,7 +17,7 @@ flowchart LR
     Browser -->|"HTTPS :443 (production)"| Caddy
     Browser -.->|"HTTP :8080 (local)"| Web
     Caddy --> Web["web<br/>Nginx + React"]
-    Web -->|"/api, /hubs"| Api["core-api<br/>.NET 9"]
+    Web -->|"/api, /hubs"| Api["core-api<br/>.NET 10"]
     Api --> Ai["ai-engine<br/>FastAPI"]
     Api --> Db[("postgres")]
 ```
@@ -40,7 +40,7 @@ You need Docker with Compose, and nothing else.
 docker compose up -d --build --wait
 ```
 
-Open <http://localhost:8080> and click **Continue with 1-Click Demo Account**. If port 8080 is taken, set `WEB_PORT=9090` in `.env`.
+Open <http://localhost:8080> and click **Open the demo account**. If port 8080 is taken, set `WEB_PORT=9090` in `.env`.
 
 ```bash
 docker compose down      # stop, keep data
@@ -162,5 +162,5 @@ Back up first. The database schema is created on first start but **not migrated*
 | `Set JWT_SIGNING_KEY in .env` (or another variable) | The production overlay requires it. Fill it in and start again |
 | Certificate error in the browser | DNS does not point here yet, or port 80/443 is closed. See `docker compose logs caddy` |
 | `core-api` fails with `password authentication failed` | `POSTGRES_PASSWORD` changed after the volume was created. Restore the old value or change it in PostgreSQL with `ALTER USER` |
-| "Continue with 1-Click Demo Account" fails | Demo data was disabled on the first start, so the account does not exist |
+| "Open the demo account" fails | Demo data was disabled on the first start, so the account does not exist |
 | Build stops with exit code 137 | The server ran out of memory. Add swap or RAM |
