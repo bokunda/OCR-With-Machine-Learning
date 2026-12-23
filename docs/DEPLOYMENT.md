@@ -185,7 +185,7 @@ docker compose exec -T ai-engine tar -C /app/data -czf - models > backup/models.
 docker compose start web
 ```
 
-Copy `backup/` and `.env` off the server. With object storage, `storage.tgz` holds no documents: copy the bucket as well, for example with `rclone`.
+Copy `backup/` and `.env` off the server. With object storage, `storage.tgz` holds no documents: copy the bucket as well, or use the [daily backup](#daily-backup).
 
 **Restore** into a running stack. This replaces the current database contents:
 
@@ -215,6 +215,46 @@ Folders used to be visible to everyone. After the update each one belongs to the
 dotnet ef migrations add <Name> -c SqliteGlyphLedgerDbContext -o Persistence/Migrations/Sqlite
 dotnet ef migrations add <Name> -c PostgresGlyphLedgerDbContext -o Persistence/Migrations/Postgres
 ```
+
+### Daily backup
+
+With [object storage](#object-storage) on, [`scripts/server-backup.sh`](../scripts/server-backup.sh) copies the database, the trained models and the bucket to another machine over SFTP, for example a Hetzner Storage Box. It keeps 30 days of database copies and of files deleted from the bucket, plus 7 days of database copies on the server.
+
+1. On the Storage Box, create a subaccount with its own base directory, SSH on and read-only off.
+2. On the server, as root, install the script. Repeat this when it changes; deployments do not update it:
+
+   ```bash
+   install -m 755 scripts/server-backup.sh /usr/local/bin/glyphledger-backup
+   ```
+
+3. Create a key, install it on the subaccount (this asks for its password), and save the host key after comparing it with the one Hetzner publishes:
+
+   ```bash
+   ssh-keygen -t ed25519 -N '' -C glyphledger-backup -f /root/.ssh/glyphledger-backup
+   ssh -p 23 <user>@<host> install-ssh-key < /root/.ssh/glyphledger-backup.pub
+   ssh-keyscan -p 23 -t ed25519 <host> > /root/.ssh/glyphledger-backup-known-hosts
+   ```
+
+4. Add `BACKUP_SFTP_HOST` and `BACKUP_SFTP_USER` to `.env` (and `BACKUP_SFTP_PORT` if it is not 23), then run `glyphledger-backup` once.
+5. Schedule it in `/etc/cron.d/glyphledger-backup`:
+
+   ```
+   30 1 * * * root /usr/local/bin/glyphledger-backup >> /var/log/glyphledger-backup.log 2>&1
+   ```
+
+Each run ends with `Backup ok` or `BACKUP FAILED` in the log. Nothing sends an alert, so look at it from time to time.
+
+**Restore** with `daily/<time>/` downloaded to the current directory. This replaces the current database contents:
+
+```bash
+docker compose stop web core-api
+docker compose exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db.dump
+docker compose exec -T ai-engine tar -C /app/data -xzf - < models.tgz
+docker compose restart ai-engine
+docker compose up -d --wait
+```
+
+Copy missing files from `files/`, or from `deleted/` if they were removed since, back to the same paths in the bucket.
 
 ## Before you make it public
 
