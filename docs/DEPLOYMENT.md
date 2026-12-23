@@ -1,4 +1,4 @@
-# Running and Deploying DocuMind Studio
+# Running and Deploying GlyphLedger
 
 The whole application runs in Docker. One Compose file starts it locally; a small production overlay adds HTTPS and refuses to start without your own secrets.
 
@@ -56,8 +56,8 @@ You need a Linux server (4 GB RAM recommended, since images are built on it), Do
 2. **Get the code** (add `-b <branch>` if the release is not on the default branch):
 
    ```bash
-   git clone https://github.com/bokunda/OCR-With-Machine-Learning.git documind
-   cd documind
+   git clone https://github.com/bokunda/glyphledger.git glyphledger
+   cd glyphledger
    ```
 
 3. **Create `.env`** with your domain and fresh secrets:
@@ -101,7 +101,7 @@ Set in `.env`:
 | `DOMAIN` | required in production | Host name Caddy serves and gets a certificate for |
 | `JWT_SIGNING_KEY` | public dev value; required in production | Signs access tokens, at least 32 characters. Changing it invalidates issued access tokens |
 | `POSTGRES_PASSWORD` | public dev value; required in production | Applied only when `pgdata` is first created |
-| `POSTGRES_DB`, `POSTGRES_USER` | `documind` | Database name and user |
+| `POSTGRES_DB`, `POSTGRES_USER` | `glyphledger` | Database name and user |
 | `DEMO_SEED_ENABLED` | `true` | Production overlay only: creates the demo account and samples when there are no users yet |
 | `WEB_PORT` | `8080` | Local only: published port |
 

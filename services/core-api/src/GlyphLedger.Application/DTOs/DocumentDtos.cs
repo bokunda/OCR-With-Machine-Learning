@@ -1,0 +1,93 @@
+using System.Text.Json;
+using GlyphLedger.Domain.Entities;
+
+namespace GlyphLedger.Application.DTOs;
+
+public record BoundingBoxDto(double X1, double Y1, double X2, double Y2);
+
+public record ExplainabilityDto(
+    IReadOnlyList<string> TopTokens,
+    IReadOnlyList<string> Signals);
+
+public record OcrLineItemDto(
+    Guid Id,
+    int PageNumber,
+    int LineIndex,
+    string Text,
+    double Confidence,
+    double X1,
+    double Y1,
+    double X2,
+    double Y2);
+
+public record DocumentPageDto(
+    int PageNumber,
+    int Width,
+    int Height,
+    string ImageUrl,
+    IReadOnlyList<BoundingBoxDto> FaceBoxes,
+    IReadOnlyList<OcrLineItemDto> Lines);
+
+public record DocumentSummaryDto(
+    Guid Id,
+    Guid FolderId,
+    string OriginalFileName,
+    string MimeType,
+    long FileSizeBytes,
+    int PageCount,
+    DocumentStatus Status,
+    bool HasFace,
+    DocumentCategory PredictedType,
+    double Confidence,
+    DocumentCategory? ConfirmedType,
+    bool IsConfirmed,
+    Guid? LockedByUserId,
+    string? LockedByUsername,
+    string UploadedByUsername,
+    DateTime CreatedAtUtc);
+
+public record DocumentDetailDto(
+    Guid Id,
+    Guid FolderId,
+    string FolderName,
+    string OriginalFileName,
+    string MimeType,
+    long FileSizeBytes,
+    int PageCount,
+    string LanguageHint,
+    DocumentStatus Status,
+    string? ErrorMessage,
+    bool HasFace,
+    int FaceCount,
+    DocumentCategory PredictedType,
+    double Confidence,
+    Dictionary<string, double> Probabilities,
+    ExplainabilityDto Explainability,
+    DocumentCategory? ConfirmedType,
+    bool IsConfirmed,
+    string ModelVersion,
+    JsonElement ExtractedFields,
+    Guid? LockedByUserId,
+    string? LockedByUsername,
+    DateTime? LockAcquiredAtUtc,
+    string UploadedByUsername,
+    DateTime CreatedAtUtc,
+    DateTime UpdatedAtUtc,
+    IReadOnlyList<DocumentPageDto> Pages);
+
+public record UpdateLineItemDto(Guid Id, string Text);
+
+public record UpdateDocumentLinesRequest(IReadOnlyList<UpdateLineItemDto> Lines);
+
+public record ConfirmDocumentTypeRequest(DocumentCategory ConfirmedType);
+
+public record ReanalyzeDocumentRequest(string? LanguageHint);
+
+public record ViewerPresenceDto(Guid UserId, string Username);
+
+public record LockStateDto(
+    Guid DocumentId,
+    bool IsLocked,
+    Guid? LockedByUserId,
+    string? LockedByUsername,
+    DateTime? AcquiredAtUtc);

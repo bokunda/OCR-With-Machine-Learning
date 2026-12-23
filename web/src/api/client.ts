@@ -14,7 +14,7 @@ import type {
   UserDto,
 } from '../types/api';
 
-export const STORAGE_KEY = 'documind_auth_session_v1';
+export const STORAGE_KEY = 'glyphledger_auth_session_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -119,7 +119,7 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
 function withCrossTabLock<T>(task: () => Promise<T>): Promise<T> {
   // navigator.locks only exists in secure contexts (HTTPS or localhost).
   return 'locks' in navigator
-    ? (navigator.locks.request('documind-session-refresh', task) as Promise<T>)
+    ? (navigator.locks.request('glyphledger-session-refresh', task) as Promise<T>)
     : task();
 }
 

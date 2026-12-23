@@ -1,6 +1,6 @@
-# DocuMind Studio — Hybrid .NET 9 & Python Document AI Platform
+# GlyphLedger — Hybrid .NET 9 & Python Document AI Platform
 
-[![CI](https://github.com/Bokunda/OCR-With-Machine-Learning/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![CI](https://github.com/bokunda/glyphledger/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 ![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet&logoColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
@@ -9,7 +9,7 @@
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)
 
-**DocuMind Studio** is a full-stack, local-CPU **Document AI, Interactive OCR, Collaborative Editing & Human-in-the-Loop Active Learning platform**.
+**GlyphLedger** is a full-stack, local-CPU **Document AI, Interactive OCR, Collaborative Editing & Human-in-the-Loop Active Learning platform**.
 
 Users organize scanned images and multi-page PDFs into virtual folders, inspect confidence-colored OCR and face-detection bounding boxes side-by-side with recognized lines, acquire real-time WebSocket edit locks via **ASP.NET Core SignalR**, extract structured key-value fields (`ID Card`, `Form`, `Document`), and feed human-verified classifications back into a **SHA-256 deduplicated, versioned scikit-learn Active Learning pipeline** — with **zero paid external API keys required**.
 
@@ -53,7 +53,7 @@ Once healthy, open **[http://localhost:8080](http://localhost:8080)** and click 
 | Field | Value |
 | --- | --- |
 | **Web Studio URL** | `http://localhost:8080` |
-| **Demo Email / Username** | `demo@documind.local` (or `demo`) |
+| **Demo Email / Username** | `demo@glyphledger.local` (or `demo`) |
 | **Demo Password** | `Demo1234!` |
 | **Pre-Seeded Workspace** | `"Sample Documents"` folder with 4 live-analyzed samples (Driver License with Face Detection, Application Form, Multi-column Article, and Serbian Latin Product Leaflet) |
 
@@ -130,7 +130,7 @@ sequenceDiagram
 ## Key Engineering Highlights
 
 ### 1. Enterprise .NET 9 Clean Architecture & Real-Time Collaboration (`services/core-api`)
-- **Strict Layer Separation:** `DocuMind.Domain` (entities & enums with zero framework dependencies) → `DocuMind.Application` (DTO contracts & service interfaces) → `DocuMind.Infrastructure` (EF Core persistence, magic-byte `FileSignatureValidator`, PBKDF2/JWT auth, thread-safe `InMemoryDocumentLockTracker`, `AiEngineHttpClient`, `DemoDataSeeder`) → `DocuMind.Api` (REST controllers & SignalR `DocumentLockHub`).
+- **Strict Layer Separation:** `GlyphLedger.Domain` (entities & enums with zero framework dependencies) → `GlyphLedger.Application` (DTO contracts & service interfaces) → `GlyphLedger.Infrastructure` (EF Core persistence, magic-byte `FileSignatureValidator`, PBKDF2/JWT auth, thread-safe `InMemoryDocumentLockTracker`, `AiEngineHttpClient`, `DemoDataSeeder`) → `GlyphLedger.Api` (REST controllers & SignalR `DocumentLockHub`).
 - **Real-Time Presence & Resilient Locking:** Supports both SignalR WebSocket presence/locking (`/hubs/documents`) and REST locking (`/api/documents/{id}/lock`) enforced uniformly on `PUT /lines`, `POST /reanalyze`, and `POST /confirm-type` (`409 Conflict` when locked by another user, automatic release on socket disconnect or 15-minute TTL expiry).
 - **Protected Media Streaming:** Page raster images (`/api/documents/{id}/pages/{pageNumber}/image`) remain protected behind JWT authentication while supporting controlled `?access_token=` bearer extraction scoped exclusively to `/api/documents` and `/hubs/documents`.
 
@@ -149,7 +149,7 @@ sequenceDiagram
 ## Repository Structure
 
 ```text
-OCR-With-Machine-Learning/
+glyphledger/
 ├── .github/workflows/ci.yml        # Parallel GitHub Actions CI (pytest, dotnet test, vitest + vite build)
 ├── sample-documents/               # Curated test samples auto-seeded on first startup
 ├── scripts/
@@ -163,10 +163,10 @@ OCR-With-Machine-Learning/
 │   │   ├── Dockerfile
 │   │   └── pyproject.toml
 │   └── core-api/                   # .NET 9 Clean Architecture REST API + SignalR Hub
-│       ├── src/                    # DocuMind.Domain, Application, Infrastructure, Api
-│       ├── tests/DocuMind.Tests/   # xUnit unit & WebApplicationFactory integration suite
+│       ├── src/                    # GlyphLedger.Domain, Application, Infrastructure, Api
+│       ├── tests/GlyphLedger.Tests/ # xUnit unit & WebApplicationFactory integration suite
 │       ├── Dockerfile
-│       └── DocuMind.sln
+│       └── GlyphLedger.sln
 ├── web/                            # React 19 + TypeScript + Vite + Tailwind CSS SPA
 │   ├── src/                        # api/, components/, context/, hooks/, pages/, types/
 │   ├── Dockerfile                  # Multi-stage Node 24 build -> Nginx 1.27 reverse proxy
@@ -195,11 +195,11 @@ uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ### 2. Start the .NET 9 Core API (`http://localhost:5080`)
-In a second terminal (uses SQLite `documind.db` and seeds `demo@documind.local` / `Demo1234!` automatically in `Development`):
+In a second terminal (uses SQLite `glyphledger.db` and seeds `demo@glyphledger.local` / `Demo1234!` automatically in `Development`):
 ```bash
-dotnet run --project services/core-api/src/DocuMind.Api
+dotnet run --project services/core-api/src/GlyphLedger.Api
 # Or explicitly without launchSettings.json:
-# dotnet run --no-launch-profile --project services/core-api/src/DocuMind.Api -- --environment Development --urls http://localhost:5080
+# dotnet run --no-launch-profile --project services/core-api/src/GlyphLedger.Api -- --environment Development --urls http://localhost:5080
 ```
 
 ### 3. Start the React 19 Frontend (`http://localhost:5173`)
@@ -210,7 +210,7 @@ npm install
 npm run dev
 ```
 
-Open **[http://localhost:5173](http://localhost:5173)** and sign in with `demo@documind.local` / `Demo1234!`.
+Open **[http://localhost:5173](http://localhost:5173)** and sign in with `demo@glyphledger.local` / `Demo1234!`.
 
 ---
 
@@ -221,7 +221,7 @@ Open **[http://localhost:5173](http://localhost:5173)** and sign in with `demo@d
 uv run --project services/ai-engine pytest -v
 
 # 2. .NET 9 Core API unit & WebApplicationFactory integration suite (xUnit)
-dotnet test services/core-api/DocuMind.sln -p:TreatWarningsAsErrors=true
+dotnet test services/core-api/GlyphLedger.sln -p:TreatWarningsAsErrors=true
 
 # 3. React 19 Frontend component tests & production TypeScript/Vite build
 npm --prefix web test
