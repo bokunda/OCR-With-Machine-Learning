@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import bitcraftaLogo from '../assets/bitcrafta-logo.webp';
 import review1600 from '../assets/review-1600.webp';
 import review800 from '../assets/review-800.webp';
 import search1600 from '../assets/search-1600.webp';
@@ -9,6 +10,9 @@ import studio800 from '../assets/document-studio-800.webp';
 import { Wordmark } from '../components/common/Wordmark';
 
 const REPOSITORY = 'https://github.com/bokunda/glyphledger';
+/** The query tells Bitcrafta's analytics where the visit came from, as on its other projects. */
+const BITCRAFTA =
+  'https://bitcrafta.com/projects/glyphledger/?utm_source=glyphledger&utm_medium=referral&utm_campaign=powered_by';
 
 const FACTS = [
   ['Reads', 'PNG, JPEG, WebP and TIFF images, and PDFs with many pages, up to 20 MB each'],
@@ -137,10 +141,14 @@ export function LandingPage() {
         </section>
       </main>
 
-      <footer className="flex flex-wrap justify-between gap-x-8 gap-y-2 border-t-2 border-ink py-6 text-soft">
+      <footer className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t-2 border-ink py-6 text-soft">
         <span>GlyphLedger, OCR with machine learning</span>
         <a href={REPOSITORY} className="link">
           github.com/bokunda/glyphledger
+        </a>
+        <a href={BITCRAFTA} className="inline-flex items-center gap-2 hover:text-ink">
+          Powered by
+          <img src={bitcraftaLogo} width={123} height={16} loading="lazy" alt="Bitcrafta" />
         </a>
       </footer>
     </div>
