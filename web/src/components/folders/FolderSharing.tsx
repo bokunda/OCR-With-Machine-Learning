@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { apiClient, ApiError } from '../../api/client';
+import { apiClient } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import type { FolderDto } from '../../types/api';
+import { errorText, useT, type Messages } from '../../i18n';
 
 interface FolderSharingProps {
   folder: FolderDto;
@@ -11,13 +12,14 @@ interface FolderSharingProps {
 
 /** Who can open the folder. The owner invites and removes people; anyone else can leave. */
 export function FolderSharing({ folder, onChanged, onDelete }: FolderSharingProps) {
+  const t = useT();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<unknown>, fallback: string) => {
+  const run = async (action: () => Promise<unknown>, fallback: (t: Messages) => string) => {
     setSaving(true);
     setError(null);
     try {
@@ -25,7 +27,7 @@ export function FolderSharing({ folder, onChanged, onDelete }: FolderSharingProp
       setIdentifier('');
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : fallback);
+      setError(errorText(err, fallback));
     } finally {
       setSaving(false);
     }
@@ -34,19 +36,19 @@ export function FolderSharing({ folder, onChanged, onDelete }: FolderSharingProp
   const handleAdd = (e: FormEvent) => {
     e.preventDefault();
     if (!identifier.trim()) return;
-    void run(() => apiClient.addFolderMember(folder.id, identifier.trim()), 'Failed to share the folder.');
+    void run(() => apiClient.addFolderMember(folder.id, identifier.trim()), (m) => m.sharing.addFailed);
   };
 
   const handleRemove = (userId: string) =>
-    void run(() => apiClient.removeFolderMember(folder.id, userId), 'Failed to remove the person.');
+    void run(() => apiClient.removeFolderMember(folder.id, userId), (m) => m.sharing.removeFailed);
 
   const handleLeave = () => {
-    if (user && window.confirm(`Leave "${folder.name}"? Only its owner can add you again.`)) {
+    if (user && window.confirm(t.sharing.confirmLeave(folder.name))) {
       handleRemove(user.id);
     }
   };
 
-  const others = folder.members.map((m) => (m.userId === user?.id ? 'you' : m.username)).join(', ');
+  const others = folder.members.map((m) => (m.userId === user?.id ? t.sharing.you : m.username)).join(', ');
 
   return (
     <div className="mt-2 text-soft">
@@ -54,22 +56,22 @@ export function FolderSharing({ folder, onChanged, onDelete }: FolderSharingProp
         <span>
           {folder.isOwner
             ? others
-              ? `Yours, shared with ${others}.`
-              : 'Only you can open this folder.'
-            : `Owned by ${folder.createdByUsername}, shared with ${others}.`}
+              ? t.sharing.yoursShared(others)
+              : t.sharing.onlyYou
+            : t.sharing.ownedBy(folder.createdByUsername, others)}
         </span>
         {folder.isOwner ? (
           <>
             <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="link">
-              {open ? 'Close sharing' : 'Share'}
+              {open ? t.sharing.closeSharing : t.sharing.share}
             </button>
             <button type="button" onClick={onDelete} className="link hover:text-poor">
-              Delete folder
+              {t.sharing.deleteFolder}
             </button>
           </>
         ) : (
           <button type="button" disabled={saving} onClick={handleLeave} className="link">
-            Leave folder
+            {t.sharing.leave}
           </button>
         )}
       </p>
@@ -79,20 +81,20 @@ export function FolderSharing({ folder, onChanged, onDelete }: FolderSharingProp
           <form onSubmit={handleAdd} className="flex items-center gap-4">
             <input
               type="text"
-              aria-label="Username or email"
+              aria-label={t.sharing.identifier}
               autoFocus
               autoCapitalize="none"
               maxLength={256}
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="Username or email"
+              placeholder={t.sharing.identifier}
               className="field"
             />
             <button type="submit" disabled={saving} className="btn">
-              Add
+              {t.sharing.add}
             </button>
           </form>
-          <p className="mt-2 text-sm text-soft">They can read, correct, upload and delete documents here.</p>
+          <p className="mt-2 text-sm text-soft">{t.sharing.rights}</p>
           {folder.members.length > 0 && (
             <ul className="mt-3 border-t border-rule">
               {folder.members.map((member) => (
@@ -105,10 +107,10 @@ export function FolderSharing({ folder, onChanged, onDelete }: FolderSharingProp
                     type="button"
                     disabled={saving}
                     onClick={() => handleRemove(member.userId)}
-                    aria-label={`Remove ${member.username}`}
+                    aria-label={t.common.removeNamed(member.username)}
                     className="link text-soft"
                   >
-                    Remove
+                    {t.common.remove}
                   </button>
                 </li>
               ))}

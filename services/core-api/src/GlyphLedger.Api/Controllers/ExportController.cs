@@ -32,7 +32,7 @@ public sealed class ExportController(
         var normalizedFormat = format.Trim().ToLowerInvariant();
         if (normalizedFormat is not ("json" or "md" or "txt" or "pdf"))
         {
-            return BadRequest(new { message = "Export format must be 'json', 'md', 'txt', or 'pdf'." });
+            return BadRequest(ApiErrors.ExportFormat);
         }
 
         var doc = await FullDocuments().AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);
@@ -65,14 +65,14 @@ public sealed class ExportController(
     {
         if (doc.Pages.Count == 0)
         {
-            return Conflict(new { message = "This document has not been read yet, so there is no text to put in a PDF." });
+            return Conflict(ApiErrors.PdfNotRead);
         }
 
         try
         {
             await using var original = await fileStorage.OpenReadAsync(doc.StoredFilePath, ct);
             return original is null
-                ? NotFound(new { message = "The original file is missing from storage." })
+                ? NotFound(ApiErrors.OriginalMissing)
                 : File(
                     await aiClient.BuildSearchablePdfAsync(original, doc.OriginalFileName, detail.Pages, ct),
                     "application/pdf",
@@ -81,7 +81,7 @@ public sealed class ExportController(
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "Building the PDF of document {DocumentId} failed.", doc.Id);
-            return StatusCode(StatusCodes.Status502BadGateway, new { message = "The PDF could not be made. Try again in a moment." });
+            return StatusCode(StatusCodes.Status502BadGateway, ApiErrors.PdfFailed);
         }
     }
 
@@ -91,7 +91,7 @@ public sealed class ExportController(
         var normalizedFormat = format.Trim().ToLowerInvariant();
         if (normalizedFormat is not ("csv" or "xlsx"))
         {
-            return BadRequest(new { message = "Folder export format must be 'csv' or 'xlsx'." });
+            return BadRequest(ApiErrors.FolderExportFormat);
         }
 
         var folderName = await Db.Folders
@@ -101,7 +101,7 @@ public sealed class ExportController(
             .SingleOrDefaultAsync(ct);
         if (folderName is null)
         {
-            return NotFound(new { message = "Folder not found." });
+            return NotFound(ApiErrors.FolderNotFound);
         }
 
         // The table holds fields, not text, so pages and lines stay in the database.

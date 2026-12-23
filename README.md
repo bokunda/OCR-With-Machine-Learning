@@ -161,6 +161,7 @@ sequenceDiagram
 - **Leak-Free Active Learning:** Normalizes submitted text and computes `SHA-256` content digests against all seed and active-learning samples so repeated confirmations never inflate cross-validation metrics.
 
 ### 3. Interactive React 19 SVG Document Studio & ML Analytics (`web`)
+- **English and Serbian Interface:** The language follows the browser until you pick one. Every text is typed, so a missing translation fails the build, and API errors carry a `code` that the app explains in either language. `/sr/` is a landing page of its own for search engines.
 - **Split-Screen SVG Bounding-Box Studio:** Renders normalized `[0..1]` OCR line overlays color-coded by recognition confidence (green `>= 95%` or checked by a person, amber `60–94%`, red `< 60%`) alongside dashed `Face` detection boxes, with zoom (`50%–300%`), `90°` rotation, multi-page navigation, and bidirectional hover/click synchronization with the line editor.
 - **ML Analytics & Model Versioning Dashboard (`/analytics`):** Visualizes active model version, `5-Fold CV Accuracy`, `Macro-F1`, dataset composition (`Seed` vs. `Active Learning`), a per-class precision/recall/F1 table, a `3x3` confusion matrix, measured reading accuracy, version history, and one-click manual retraining.
 

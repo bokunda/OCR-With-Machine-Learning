@@ -1,3 +1,4 @@
+using GlyphLedger.Application.DTOs;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -35,7 +36,7 @@ public static class RateLimitPolicies
                     response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
                 }
 
-                await response.WriteAsJsonAsync(new { message = "Too many requests. Wait a little and try again." }, ct);
+                await response.WriteAsJsonAsync(ApiErrors.TooManyRequests, ct);
             };
         });
 

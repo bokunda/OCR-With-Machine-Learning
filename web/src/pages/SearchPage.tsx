@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { apiClient, ApiError } from '../api/client';
+import { apiClient } from '../api/client';
 import type { SearchResultDto } from '../types/api';
+import { errorText, useT } from '../i18n';
 
 export function SearchPage() {
+  const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') ?? '';
   const [input, setInput] = useState(query);
@@ -19,9 +21,7 @@ export function SearchPage() {
     apiClient
       .search(query)
       .then((found) => !cancelled && setResults(found))
-      .catch(
-        (err) => !cancelled && setError(err instanceof ApiError ? err.message : 'The search failed. Try again.'),
-      );
+      .catch((err) => !cancelled && setError(errorText(err, (m) => m.search.failed)));
     return () => {
       cancelled = true;
     };
@@ -38,22 +38,19 @@ export function SearchPage() {
       <form role="search" onSubmit={handleSubmit} className="flex max-w-4xl items-end gap-4">
         <input
           type="search"
-          aria-label="Search the text of all documents"
+          aria-label={t.search.label}
           autoFocus
           maxLength={200}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Search all documents"
+          placeholder={t.search.placeholder}
           className="field heading min-w-0 flex-1 text-4xl sm:text-6xl"
         />
         <button type="submit" className="btn btn-solid text-lg">
-          Search
+          {t.search.submit}
         </button>
       </form>
-      <p className="mt-3 text-soft">
-        Finds words in the text and in file names. Capitals, accents and Cyrillic or Latin script make no
-        difference.
-      </p>
+      <p className="mt-3 text-soft">{t.search.hint}</p>
 
       {error && (
         <p role="alert" className="notice notice-error mt-8">
@@ -61,9 +58,9 @@ export function SearchPage() {
         </p>
       )}
 
-      {query && !results && !error && <p className="mt-10 text-soft">Searching…</p>}
+      {query && !results && !error && <p className="mt-10 text-soft">{t.search.searching}</p>}
 
-      {results?.length === 0 && <p className="heading mt-12 text-4xl">No document mentions “{query}”</p>}
+      {results?.length === 0 && <p className="heading mt-12 text-4xl">{t.search.nothing(query)}</p>}
 
       {results && results.length > 0 && (
         <ol className="mt-10 border-t-2 border-ink">
@@ -79,7 +76,7 @@ export function SearchPage() {
                 <p className="text-sm text-soft">{result.folderName}</p>
               </div>
               {result.matches.length === 0 ? (
-                <p className="text-soft">The file name matches.</p>
+                <p className="text-soft">{t.search.fileName}</p>
               ) : (
                 <ul className="min-w-0 border-t border-rule md:border-t-0">
                   {result.matches.map((match) => (
@@ -91,7 +88,7 @@ export function SearchPage() {
                         <span className="min-w-0 flex-1 font-mono text-sm break-words">
                           <span className="bg-marker px-1">{match.text}</span>
                         </span>
-                        <span className="shrink-0 text-sm text-soft">page {match.pageNumber}</span>
+                        <span className="shrink-0 text-sm text-soft">{t.search.page(match.pageNumber)}</span>
                       </Link>
                     </li>
                   ))}

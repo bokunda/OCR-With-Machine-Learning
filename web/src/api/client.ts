@@ -26,6 +26,11 @@ export class ApiError extends Error {
   status: number;
   lockState?: LockStateDto;
   duplicate?: DuplicateDocumentDto;
+  /** Which of the errors in ApiErrors.cs this is, for a text in the user's language. */
+  code?: string;
+  args: Record<string, string> = {};
+  /** False when the server sent no explanation. */
+  hasMessage = true;
 
   constructor(message: string, status: number, lockState?: LockStateDto, duplicate?: DuplicateDocumentDto) {
     super(message);
@@ -87,7 +92,9 @@ function notifySessionListeners(session: AuthResponse | null): void {
 }
 
 async function parseErrorResponse(res: Response): Promise<ApiError> {
-  let message = `Request failed (${res.status})`;
+  let message: string | undefined;
+  let code: string | undefined;
+  let args: Record<string, string> | undefined;
   let lockState: LockStateDto | undefined;
   let duplicate: DuplicateDocumentDto | undefined;
 
@@ -96,6 +103,8 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
     if (contentType.includes('application/json')) {
       const data = (await res.json()) as {
         message?: string;
+        code?: string;
+        args?: Record<string, string> | null;
         title?: string;
         lockState?: LockStateDto;
         duplicate?: DuplicateDocumentDto;
@@ -107,6 +116,8 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
       } else if (data?.title) {
         message = data.title;
       }
+      code = data?.code;
+      args = data?.args ?? undefined;
       duplicate = data?.duplicate;
       if (data?.lockState) {
         lockState = data.lockState;
@@ -123,7 +134,11 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
     // Use fallback status message
   }
 
-  return new ApiError(message, res.status, lockState, duplicate);
+  const error = new ApiError(message ?? `Request failed (${res.status})`, res.status, lockState, duplicate);
+  error.hasMessage = message !== undefined;
+  error.code = code;
+  error.args = args ?? {};
+  return error;
 }
 
 /** Refresh tokens are single-use, so only one tab may rotate the shared session at a time. */

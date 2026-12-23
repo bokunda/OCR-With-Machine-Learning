@@ -65,7 +65,7 @@ public sealed class ReviewController(
             .SingleOrDefaultAsync(ct);
         if (documentId is null)
         {
-            return NotFound(new { message = "This line no longer exists. The document may have been read again." });
+            return NotFound(ApiErrors.LineNotFound);
         }
 
         var (doc, problem) = await LoadForEditingAsync(documentId.Value, ct);

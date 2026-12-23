@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { Confidence } from '../components/common/CategoryBadge';
 import { TextField } from '../components/common/TextField';
 import { Wordmark } from '../components/common/Wordmark';
 import { useAuth } from '../context/AuthContext';
+import { LanguageSwitch } from '../components/common/LanguageSwitch';
+import { errorText, useLanguage, useT } from '../i18n';
 
 // Actual readings of sample-documents/, produced by the bundled OCR engine.
 const SPECIMEN = [
@@ -16,6 +18,8 @@ const SPECIMEN = [
 ];
 
 export function AuthPage() {
+  const t = useT();
+  const language = useLanguage();
   const { login, register } = useAuth();
   const navigate = useNavigate();
 
@@ -43,7 +47,7 @@ export function AuthPage() {
       }
       navigate('/review');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Authentication failed.');
+      setError(errorText(err, (t) => t.auth.failed));
     } finally {
       setSubmitting(false);
     }
@@ -68,15 +72,11 @@ export function AuthPage() {
           navigate('/review');
           return;
         } catch (regErr) {
-          setError(
-            regErr instanceof ApiError
-              ? regErr.message
-              : 'Could not initialize demo account.',
-          );
+          setError(errorText(regErr, (m) => m.auth.demoSetupFailed));
           return;
         }
       }
-      setError(err instanceof ApiError ? err.message : 'Demo login failed.');
+      setError(errorText(err, (t) => t.auth.demoFailed));
     } finally {
       setDemoLoading(false);
     }
@@ -92,21 +92,22 @@ export function AuthPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.35fr_1fr]">
       <section className="flex min-w-0 flex-col px-4 py-6 sm:px-10 lg:py-10">
-        <Link to="/" aria-label="GlyphLedger" className="self-start">
-          <Wordmark className="text-4xl" />
-        </Link>
+        <div className="flex items-center justify-between gap-4">
+          {/* A real page load, because each language has its own ready-made page. */}
+          <a href={language === 'sr' ? '/sr/' : '/'} aria-label="GlyphLedger">
+            <Wordmark className="text-4xl" />
+          </a>
+          <LanguageSwitch />
+        </div>
 
         <h1 className="heading mt-12 text-[clamp(2.75rem,6.6vw,7.5rem)] lg:mt-auto">
-          Every line read.
+          {t.auth.headline[0]}
           <br />
-          Every doubt marked.
+          {t.auth.headline[1]}
         </h1>
-        <p className="mt-5 max-w-[46ch] text-xl text-soft">
-          Upload a scan or a PDF. GlyphLedger reads the text, shows how sure it is of each line, and
-          learns from your corrections.
-        </p>
+        <p className="mt-5 max-w-[46ch] text-xl text-soft">{t.auth.intro}</p>
 
-        <ol className="mt-10 mb-4 max-w-3xl border-t-2 border-ink lg:mb-auto" aria-label="Sample readings">
+        <ol className="mt-10 mb-4 max-w-3xl border-t-2 border-ink lg:mb-auto" aria-label={t.auth.sampleReadings}>
           {SPECIMEN.map((line, idx) => (
             <li
               key={line.text}
@@ -129,13 +130,13 @@ export function AuthPage() {
 
       <section className="flex flex-col justify-center border-t-2 border-ink bg-sheet px-4 py-10 sm:px-12 lg:border-t-0 lg:border-l-2">
         <div className="mx-auto w-full max-w-md">
-          <h2 className="heading text-5xl">{mode === 'login' ? 'Sign in' : 'Create an account'}</h2>
+          <h2 className="heading text-5xl">{mode === 'login' ? t.auth.signIn : t.auth.createTitle}</h2>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-8 space-y-5">
             {mode === 'login' ? (
               <TextField
                 id="login-identifier"
-                label="Username or email"
+                label={t.auth.identifier}
                 autoComplete="username"
                 value={usernameOrEmail}
                 onValue={setUsernameOrEmail}
@@ -145,14 +146,14 @@ export function AuthPage() {
                 <div className="grid grid-cols-2 gap-5">
                   <TextField
                     id="reg-first"
-                    label="First name"
+                    label={t.auth.firstName}
                     autoComplete="given-name"
                     value={firstName}
                     onValue={setFirstName}
                   />
                   <TextField
                     id="reg-last"
-                    label="Last name"
+                    label={t.auth.lastName}
                     autoComplete="family-name"
                     value={lastName}
                     onValue={setLastName}
@@ -160,7 +161,7 @@ export function AuthPage() {
                 </div>
                 <TextField
                   id="reg-username"
-                  label="Username"
+                  label={t.auth.username}
                   autoComplete="username"
                   minLength={3}
                   maxLength={40}
@@ -169,7 +170,7 @@ export function AuthPage() {
                 />
                 <TextField
                   id="reg-email"
-                  label="Email"
+                  label={t.auth.email}
                   type="email"
                   autoComplete="email"
                   value={email}
@@ -179,7 +180,7 @@ export function AuthPage() {
             )}
             <TextField
               id="auth-password"
-              label={mode === 'register' ? 'Password, at least 8 characters' : 'Password'}
+              label={mode === 'register' ? t.auth.newPassword : t.auth.password}
               type="password"
               autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
               minLength={mode === 'register' ? 8 : 1}
@@ -195,18 +196,18 @@ export function AuthPage() {
 
             <button type="submit" disabled={busy} className="btn btn-solid w-full text-lg">
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {mode === 'login' ? 'Sign in' : 'Create account'}
+              {mode === 'login' ? t.auth.signIn : t.auth.create}
             </button>
           </form>
 
           <p className="mt-4 text-soft">
-            {mode === 'login' ? 'No account yet? ' : 'Already have an account? '}
+            {mode === 'login' ? t.auth.noAccount : t.auth.haveAccount}{' '}
             <button
               type="button"
               onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
               className="link text-ink"
             >
-              {mode === 'login' ? 'Create one' : 'Sign in'}
+              {mode === 'login' ? t.auth.createOne : t.auth.signIn}
             </button>
           </p>
 
@@ -218,11 +219,9 @@ export function AuthPage() {
               className="btn w-full text-lg"
             >
               {demoLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Open the demo account
+              {t.auth.demo}
             </button>
-            <p className="mt-2 text-sm text-soft">
-              Four sample documents, already read. The demo is shared, so don’t upload anything private.
-            </p>
+            <p className="mt-2 text-sm text-soft">{t.auth.demoNote}</p>
           </div>
         </div>
       </section>

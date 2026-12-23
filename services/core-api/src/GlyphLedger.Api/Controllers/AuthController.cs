@@ -37,28 +37,28 @@ public class AuthController(
 
         if (username.Length is < 3 or > 40)
         {
-            return BadRequest(new { message = "Username must be between 3 and 40 characters." });
+            return BadRequest(ApiErrors.UsernameLength);
         }
 
         // '@' is reserved for emails: login accepts either, so a username must never look like one.
         if (username.Contains('@'))
         {
-            return BadRequest(new { message = "Username cannot contain '@'." });
+            return BadRequest(ApiErrors.UsernameAt);
         }
 
         if (firstName.Length > 100 || lastName.Length > 100)
         {
-            return BadRequest(new { message = "First and last name must be at most 100 characters." });
+            return BadRequest(ApiErrors.NameTooLong);
         }
 
         if (email.Length > 256 || !IsValidEmail(email))
         {
-            return BadRequest(new { message = "A valid email address is required." });
+            return BadRequest(ApiErrors.EmailInvalid);
         }
 
         if (PasswordRules.FindProblem(request.Password) is { } weakness)
         {
-            return BadRequest(new { message = weakness });
+            return BadRequest(weakness);
         }
 
         var normalizedUsername = username.ToLowerInvariant();
@@ -70,7 +70,7 @@ public class AuthController(
 
         if (exists)
         {
-            return Conflict(new { message = "Username or email already exists." });
+            return Conflict(ApiErrors.AccountExists);
         }
 
         var user = new User
@@ -101,7 +101,7 @@ public class AuthController(
         var identifier = request.UsernameOrEmail?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(request.Password))
         {
-            return Unauthorized(new { message = "Invalid credentials." });
+            return Unauthorized(ApiErrors.InvalidCredentials);
         }
 
         var normalized = identifier.ToLowerInvariant();
@@ -111,13 +111,13 @@ public class AuthController(
 
         if (user is null)
         {
-            return Unauthorized(new { message = "Invalid credentials." });
+            return Unauthorized(ApiErrors.InvalidCredentials);
         }
 
         var verification = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
         if (verification == PasswordVerificationResult.Failed)
         {
-            return Unauthorized(new { message = "Invalid credentials." });
+            return Unauthorized(ApiErrors.InvalidCredentials);
         }
 
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
@@ -139,7 +139,7 @@ public class AuthController(
     {
         if (string.IsNullOrWhiteSpace(request.RefreshToken))
         {
-            return Unauthorized(new { message = "Invalid or expired refresh token." });
+            return Unauthorized(ApiErrors.InvalidRefreshToken);
         }
 
         var tokenHash = tokenService.HashToken(request.RefreshToken);
@@ -152,7 +152,7 @@ public class AuthController(
             existing.ExpiresAtUtc <= DateTime.UtcNow ||
             existing.User is null)
         {
-            return Unauthorized(new { message = "Invalid or expired refresh token." });
+            return Unauthorized(ApiErrors.InvalidRefreshToken);
         }
 
         existing.RevokedAtUtc = DateTime.UtcNow;

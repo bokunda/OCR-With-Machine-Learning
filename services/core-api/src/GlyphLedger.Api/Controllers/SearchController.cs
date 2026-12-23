@@ -21,7 +21,7 @@ public sealed class SearchController(GlyphLedgerDbContext db, IDocumentLockTrack
         var query = SearchNormalizer.Normalize(q);
         if (query.Length is < MinQueryLength or > MaxQueryLength)
         {
-            return BadRequest(new { message = $"Type at least {MinQueryLength} characters to search." });
+            return BadRequest(ApiErrors.SearchTooShort(MinQueryLength));
         }
 
         var lines = await Db.OcrLines

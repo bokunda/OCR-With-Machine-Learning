@@ -1,8 +1,10 @@
 import { buildProtectedImageUrl } from '../../api/client';
 import type { ReviewLineDto } from '../../types/api';
+import { useT } from '../../i18n';
 
 /** The part of the page around one line, with the line under the marker. */
 export function ScanCrop({ line, accessToken }: { line: ReviewLineDto; accessToken: string | null }) {
+  const t = useT();
   const { pageWidth, pageHeight, box } = line;
   const x = box.x1 * pageWidth;
   const y = box.y1 * pageHeight;
@@ -13,7 +15,7 @@ export function ScanCrop({ line, accessToken }: { line: ReviewLineDto; accessTok
   return (
     <svg
       role="img"
-      aria-label={`The line on page ${line.pageNumber} of ${line.documentName}`}
+      aria-label={t.review.cropLabel(line.pageNumber, line.documentName)}
       viewBox={`${x - margin} ${y - margin} ${width + margin * 2} ${height + margin * 2}`}
       className="block h-full w-full"
     >

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Loader2, X } from 'lucide-react';
 import { apiClient, ApiError } from '../../api/client';
 import type { DocumentDetailDto, DuplicateDocumentDto, LanguageHint } from '../../types/api';
+import { errorText, useT } from '../../i18n';
 
 interface UploadModalProps {
   open: boolean;
@@ -12,13 +13,7 @@ interface UploadModalProps {
   onUploaded: (documents: DocumentDetailDto[], hadFailures: boolean) => void;
 }
 
-const LANGUAGE_OPTIONS: Array<{ value: LanguageHint; label: string }> = [
-  { value: 'auto', label: 'Detect automatically' },
-  { value: 'eng', label: 'English' },
-  { value: 'srp_latn', label: 'Serbian, Latin script' },
-  { value: 'srp', label: 'Serbian, Cyrillic script' },
-  { value: 'multilingual', label: 'English and Serbian mixed' },
-];
+const LANGUAGE_HINTS: LanguageHint[] = ['auto', 'eng', 'srp_latn', 'srp', 'multilingual'];
 
 export function UploadModal({
   open,
@@ -27,6 +22,7 @@ export function UploadModal({
   onClose,
   onUploaded,
 }: UploadModalProps) {
+  const t = useT();
   const [files, setFiles] = useState<File[]>([]);
   const [languageHint, setLanguageHint] = useState<LanguageHint>('auto');
   const [duplicates, setDuplicates] = useState<Array<{ file: File; existing: DuplicateDocumentDto }>>([]);
@@ -81,8 +77,7 @@ export function UploadModal({
           continue;
         }
         failed.push(file);
-        const reason =
-          err instanceof ApiError ? err.message : 'Upload failed. Check your connection and retry.';
+        const reason = errorText(err, (m) => m.upload.failed);
         messages.push(reason.includes(file.name) ? reason : `${file.name}: ${reason}`);
       }
     }
@@ -113,13 +108,13 @@ export function UploadModal({
       <div className="w-full max-w-2xl border-2 border-ink bg-sheet p-6 sm:p-8">
         <div className="flex items-start justify-between gap-4">
           <h2 id="upload-modal-title" className="heading text-5xl">
-            Upload to {folderName}
+            {t.upload.title(folderName)}
           </h2>
           <button
             type="button"
             onClick={handleClose}
             disabled={uploading}
-            aria-label="Close"
+            aria-label={t.common.close}
             className="p-1 hover:bg-marker disabled:opacity-40"
           >
             <X className="h-6 w-6" />
@@ -140,9 +135,9 @@ export function UploadModal({
             dragging ? 'bg-marker' : 'bg-paper hover:bg-marker/50'
           }`}
         >
-          <span className="block text-xl font-bold">Drop files here, or click to choose</span>
+          <span className="block text-xl font-bold">{t.upload.drop}</span>
           <span className="mt-1 block text-soft">
-            PNG, JPG, WEBP, TIFF or PDF, up to 20 MB each. Only the first 10 pages of a PDF are read.
+            {t.upload.limits}
           </span>
         </button>
         <input
@@ -170,7 +165,7 @@ export function UploadModal({
                   type="button"
                   disabled={uploading}
                   onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                  aria-label={`Remove ${file.name}`}
+                  aria-label={t.common.removeNamed(file.name)}
                   className="p-1.5 text-soft hover:text-poor disabled:opacity-40"
                 >
                   <X className="h-4 w-4" />
@@ -183,15 +178,18 @@ export function UploadModal({
         {duplicates.length > 0 && (
           <div role="alert" className="notice mt-4 bg-paper">
             <p className="font-bold">
-              {duplicates.length === 1 ? 'This file is already here:' : 'These files are already here:'}
+              {t.upload.alreadyHere(duplicates.length)}
             </p>
             <ul>
               {duplicates.map(({ file, existing }, idx) => (
                 <li key={`${file.name}-${idx}`} className="break-words">
-                  {file.name}, in {existing.folderName}
-                  {existing.fileName !== file.name && ` as ${existing.fileName}`}.{' '}
+                  {t.upload.existing(
+                    file.name,
+                    existing.folderName,
+                    existing.fileName === file.name ? null : existing.fileName,
+                  )}{' '}
                   <Link to={`/documents/${existing.documentId}`} className="link">
-                    Open it
+                    {t.upload.open}
                   </Link>
                 </li>
               ))}
@@ -207,7 +205,7 @@ export function UploadModal({
               }
               className="btn mt-3"
             >
-              {duplicates.length === 1 ? 'Upload it anyway' : 'Upload them anyway'}
+              {t.upload.anyway(duplicates.length)}
             </button>
           </div>
         )}
@@ -221,7 +219,7 @@ export function UploadModal({
         <div className="mt-6 flex flex-wrap items-end justify-between gap-5">
           <div className="w-64">
             <label htmlFor="upload-language-hint" className="block text-sm font-semibold text-soft">
-              Language of the text
+              {t.upload.language}
             </label>
             <select
               id="upload-language-hint"
@@ -230,9 +228,9 @@ export function UploadModal({
               onChange={(e) => setLanguageHint(e.target.value as LanguageHint)}
               className="field"
             >
-              {LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {LANGUAGE_HINTS.map((hint) => (
+                <option key={hint} value={hint}>
+                  {t.upload.languages[hint]}
                 </option>
               ))}
             </select>
@@ -246,12 +244,10 @@ export function UploadModal({
             {uploading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Uploading {progress.current} of {progress.total}…
+                {t.upload.uploading(progress.current, progress.total)}
               </>
-            ) : files.length === 0 ? (
-              'Upload'
             ) : (
-              `Upload ${files.length} ${files.length === 1 ? 'file' : 'files'}`
+              t.upload.submit(files.length)
             )}
           </button>
         </div>

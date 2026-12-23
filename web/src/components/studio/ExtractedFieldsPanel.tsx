@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useT, type Messages } from '../../i18n';
 
 interface ExtractedFieldsPanelProps {
   extractedFields: Record<string, unknown>;
@@ -8,7 +9,8 @@ interface ExtractedFieldsPanelProps {
   onSaveField: (name: string, value: string | null) => Promise<boolean>;
 }
 
-function formatFieldLabel(key: string): string {
+function formatFieldLabel(t: Messages, key: string): string {
+  if (t.fields.names[key]) return t.fields.names[key];
   const words = key
     .replace(/_/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -25,8 +27,9 @@ function isKeyValue(value: unknown): value is { key: string; value: string } {
 }
 
 function FieldValue({ value }: { value: unknown }) {
+  const t = useT();
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
-    return <span className="text-soft">Not found</span>;
+    return <span className="text-soft">{t.fields.notFound}</span>;
   }
   if (Array.isArray(value)) {
     return (
@@ -52,7 +55,7 @@ function FieldValue({ value }: { value: unknown }) {
       <ul>
         {Object.entries(value).map(([key, item]) => (
           <li key={key} className="font-mono text-sm leading-7 break-words">
-            <span className="text-soft">{key}:</span> {String(item ?? 'Not found')}
+            <span className="text-soft">{key}:</span> {String(item ?? t.fields.notFound)}
           </li>
         ))}
       </ul>
@@ -67,6 +70,7 @@ export function ExtractedFieldsPanel({
   disabled,
   onSaveField,
 }: ExtractedFieldsPanelProps) {
+  const t = useT();
   const [editing, setEditing] = useState<{ name: string; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const entries = Object.entries(extractedFields ?? {});
@@ -80,13 +84,13 @@ export function ExtractedFieldsPanel({
   };
 
   if (entries.length === 0) {
-    return <p className="px-6 py-10 text-soft">No fields were found in this document.</p>;
+    return <p className="px-6 py-10 text-soft">{t.fields.none}</p>;
   }
 
   return (
     <dl>
       {entries.map(([key, value]) => {
-        const label = formatFieldLabel(key);
+        const label = formatFieldLabel(t, key);
         // Lists and groups follow the text; only single values can be corrected here.
         const isEditable = value === null || typeof value === 'string';
         const isCorrected = correctedFields.includes(key);
@@ -117,10 +121,10 @@ export function ExtractedFieldsPanel({
                     className="field min-w-40 flex-1 font-mono text-base"
                   />
                   <button type="submit" disabled={saving || disabled} className="link">
-                    {saving ? 'Saving…' : 'Save'}
+                    {saving ? t.common.saving : t.common.save}
                   </button>
                   <button type="button" onClick={() => setEditing(null)} className="link text-soft">
-                    Cancel
+                    {t.common.cancel}
                   </button>
                 </form>
               ) : (
@@ -129,14 +133,14 @@ export function ExtractedFieldsPanel({
                     <FieldValue value={value} />
                     {isCorrected && (
                       <p className="text-sm text-soft">
-                        Corrected by hand.{' '}
+                        {t.fields.corrected}{' '}
                         <button
                           type="button"
                           disabled={disabled || saving}
                           onClick={() => void save(key, null)}
                           className="link"
                         >
-                          Undo
+                          {t.fields.undo}
                         </button>
                       </p>
                     )}
@@ -145,11 +149,11 @@ export function ExtractedFieldsPanel({
                     <button
                       type="button"
                       disabled={disabled}
-                      aria-label={`Edit ${label}`}
+                      aria-label={t.fields.editNamed(label)}
                       onClick={() => setEditing({ name: key, value: value ?? '' })}
                       className="link text-soft"
                     >
-                      Edit
+                      {t.common.edit}
                     </button>
                   )}
                 </div>

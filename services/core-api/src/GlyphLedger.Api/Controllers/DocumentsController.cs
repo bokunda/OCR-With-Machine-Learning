@@ -30,7 +30,7 @@ public sealed class DocumentsController(
     {
         if (!await Db.Folders.AccessibleTo(CurrentUserId).AnyAsync(f => f.Id == folderId, ct))
         {
-            return NotFound(new { message = "Folder not found." });
+            return NotFound(ApiErrors.FolderNotFound);
         }
 
         var docs = await Db.Documents
@@ -68,18 +68,18 @@ public sealed class DocumentsController(
         var folder = await Db.Folders.AccessibleTo(CurrentUserId).SingleOrDefaultAsync(f => f.Id == folderId, ct);
         if (folder is null)
         {
-            return NotFound(new { message = "Folder not found." });
+            return NotFound(ApiErrors.FolderNotFound);
         }
 
         if (files is null || files.Count == 0)
         {
-            return BadRequest(new { message = "At least one file is required." });
+            return BadRequest(ApiErrors.FileRequired);
         }
 
         var effectiveHint = string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint.Trim();
         if (effectiveHint.Length > MaxLanguageHintLength)
         {
-            return BadRequest(new { message = "Language hint is too long." });
+            return BadRequest(ApiErrors.LanguageHintTooLong);
         }
 
         var user = await GetCurrentUserAsync(ct);
@@ -100,19 +100,15 @@ public sealed class DocumentsController(
 
             if (!isValid)
             {
-                return BadRequest(new { message = error ?? $"Invalid upload '{file.FileName}'." });
+                return BadRequest(error);
             }
 
             stream.Position = 0;
             var contentHash = await ContentHasher.HashAsync(stream, ct);
             if (!allowDuplicate && await FindDuplicateAsync(contentHash, ct) is { } duplicate)
             {
-                return Conflict(new
-                {
-                    message = $"'{file.FileName}' is already in the folder '{duplicate.FolderName}'"
-                        + (duplicate.FileName == file.FileName ? "." : $" as '{duplicate.FileName}'."),
-                    duplicate
-                });
+                var problem = ApiErrors.Duplicate(file.FileName, duplicate.FileName, duplicate.FolderName);
+                return Conflict(new { problem.Code, problem.Message, problem.Args, duplicate });
             }
 
             validatedFiles.Add((file, detectedMimeType, contentHash));
@@ -269,7 +265,7 @@ public sealed class DocumentsController(
         var hint = string.IsNullOrWhiteSpace(request?.LanguageHint) ? doc.LanguageHint : request.LanguageHint.Trim();
         if (hint.Length > MaxLanguageHintLength)
         {
-            return BadRequest(new { message = "Language hint is too long." });
+            return BadRequest(ApiErrors.LanguageHintTooLong);
         }
 
         doc.LanguageHint = hint;

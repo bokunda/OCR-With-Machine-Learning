@@ -1,14 +1,8 @@
+import { percent, useT, type Messages } from '../../i18n';
 import type { DocumentCategory } from '../../types/api';
 
-const CATEGORY_LABELS: Record<DocumentCategory, string> = {
-  IdCard: 'ID card',
-  Document: 'Document',
-  Form: 'Form',
-  Unknown: 'Unknown',
-};
-
-export function categoryLabel(category: string): string {
-  return CATEGORY_LABELS[category as DocumentCategory] ?? category;
+export function categoryLabel(t: Messages, category: string): string {
+  return t.categories[category as DocumentCategory] ?? category;
 }
 
 /** Lines read with less than this wait for a person. Mirrors ReviewPolicy.ConfidenceThreshold. */
@@ -22,10 +16,11 @@ export function confidenceColor(confidence: number, good = 0.85): string {
 
 /** Percentage with a short bar beneath it, so weak readings stand out when scanning a column. */
 export function Confidence({ value, good }: { value: number; good?: number }) {
+  const t = useT();
   const color = confidenceColor(value, good);
   return (
     <span className="inline-block w-14 font-mono text-xs tabular-nums" style={{ color }}>
-      {(value * 100).toFixed(1)}%
+      {percent(t, value)}
       <span className="mt-1 block h-[3px] bg-rule/50">
         <span
           className="block h-full"

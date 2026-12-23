@@ -1,3 +1,4 @@
+using GlyphLedger.Application.DTOs;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -52,7 +53,7 @@ public abstract class ApiControllerBase(GlyphLedgerDbContext db, IDocumentLockTr
         var doc = await FullDocuments().SingleOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null)
         {
-            return (null, NotFound(new { message = "Document not found." }));
+            return (null, NotFound(ApiErrors.DocumentNotFound));
         }
 
         if (!lockTracker.CanUserEdit(id, user.Id))
@@ -61,13 +62,14 @@ public abstract class ApiControllerBase(GlyphLedgerDbContext db, IDocumentLockTr
         }
 
         return doc.Status is DocumentStatus.Pending or DocumentStatus.Processing
-            ? (null, Conflict(new { message = "This document is still being read. Try again when it is ready." }))
+            ? (null, Conflict(ApiErrors.DocumentBeingRead))
             : (doc, null);
     }
 
     protected ConflictObjectResult LockedByOther(Guid id) => Conflict(new
     {
-        message = "Document is currently locked by another user.",
+        ApiErrors.DocumentLocked.Code,
+        ApiErrors.DocumentLocked.Message,
         lockState = lockTracker.GetLockState(id)
     });
 

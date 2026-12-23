@@ -1,8 +1,9 @@
+using GlyphLedger.Application.DTOs;
 namespace GlyphLedger.Application.Interfaces;
 
 public interface IFileStorageService
 {
-    (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
+    (bool IsValid, ApiError? Error, string DetectedMimeType) ValidateUpload(
         string fileName,
         string? contentType,
         long length,

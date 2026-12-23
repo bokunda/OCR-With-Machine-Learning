@@ -40,7 +40,7 @@ public sealed class AccountController(
 
         if (PasswordRules.FindProblem(request.NewPassword) is { } weakness)
         {
-            return BadRequest(new { message = weakness });
+            return BadRequest(weakness);
         }
 
         user.PasswordHash = passwordHasher.HashPassword(user, request.NewPassword);
@@ -78,10 +78,7 @@ public sealed class AccountController(
 
         if (documents.Find(d => !LockTracker.CanUserEdit(d.Id, user.Id)) is { } lockedDocument)
         {
-            return Conflict(new
-            {
-                message = $"Someone is editing '{lockedDocument.OriginalFileName}' in one of your folders. Try again when they are done."
-            });
+            return Conflict(ApiErrors.AccountInUse(lockedDocument.OriginalFileName));
         }
 
         try
@@ -91,10 +88,7 @@ public sealed class AccountController(
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "Account {UserId} was not deleted because the AI engine is unavailable.", user.Id);
-            return StatusCode(StatusCodes.Status502BadGateway, new
-            {
-                message = "The account was not deleted, because the reading service did not answer. Try again in a moment."
-            });
+            return StatusCode(StatusCodes.Status502BadGateway, ApiErrors.AccountNotDeleted);
         }
 
         var editing = await Db.Documents.Where(d => d.LockedByUserId == user.Id).Select(d => d.Id).ToListAsync(ct);
@@ -124,16 +118,13 @@ public sealed class AccountController(
 
         if (DemoDataSeeder.IsDemoAccount(user))
         {
-            return (null, StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                message = "The demo account is shared, so it cannot be changed or deleted."
-            }));
+            return (null, StatusCode(StatusCodes.Status403Forbidden, ApiErrors.DemoAccount));
         }
 
         // Not 401: the web app would take that for an expired session.
         return string.IsNullOrEmpty(password)
             || passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password) == PasswordVerificationResult.Failed
-                ? (null, BadRequest(new { message = "The current password is not correct." }))
+                ? (null, BadRequest(ApiErrors.WrongPassword))
                 : (user, null);
     }
 }

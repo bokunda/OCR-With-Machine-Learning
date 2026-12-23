@@ -1337,7 +1337,7 @@ public partial class DocumentsAndLockingTests
 
         public void SetServices(IServiceProvider services) => _services = services;
 
-        public (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
+        public (bool IsValid, ApiError? Error, string DetectedMimeType) ValidateUpload(
             string fileName, string? contentType, long length, Stream headerStream) =>
             (true, null, "image/png");
 

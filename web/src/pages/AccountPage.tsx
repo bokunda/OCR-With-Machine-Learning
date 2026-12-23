@@ -1,23 +1,24 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiClient, ApiError } from '../api/client';
+import { apiClient } from '../api/client';
 import { TextField } from '../components/common/TextField';
 import { useAuth } from '../context/AuthContext';
+import { errorText, useT } from '../i18n';
 
 export function AccountPage() {
+  const t = useT();
   const { user } = useAuth();
 
   return (
     <div className="mx-auto w-full max-w-[1500px] px-4 pt-6 pb-16 sm:px-8">
-      <h1 className="heading text-6xl sm:text-7xl">Account</h1>
+      <h1 className="heading text-6xl sm:text-7xl">{t.account.title}</h1>
       <p className="mt-3 text-soft">
-        Signed in as <strong className="text-ink">{user?.username}</strong>, {user?.email}
+        {t.account.signedInAs} <strong className="text-ink">{user?.username}</strong>, {user?.email}
       </p>
 
       {user?.isDemo ? (
         <p className="notice mt-10 max-w-2xl">
-          The demo account is shared by everyone, so its password cannot be changed and it cannot be deleted.
-          Create your own account to use these settings.
+          {t.account.demo}
         </p>
       ) : (
         <div className="mt-10 grid max-w-5xl gap-12 border-t-2 border-ink pt-8 lg:grid-cols-2">
@@ -30,6 +31,7 @@ export function AccountPage() {
 }
 
 function ChangePassword() {
+  const t = useT();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [saving, setSaving] = useState(false);
@@ -47,7 +49,7 @@ function ChangePassword() {
       setNext('');
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'The password was not changed. Try again.');
+      setError(errorText(err, (t) => t.account.passwordFailed));
     } finally {
       setSaving(false);
     }
@@ -56,13 +58,13 @@ function ChangePassword() {
   return (
     <section aria-labelledby="password-title">
       <h2 id="password-title" className="heading text-4xl">
-        Change password
+        {t.account.changePassword}
       </h2>
-      <p className="mt-2 text-soft">Other devices will have to sign in again.</p>
+      <p className="mt-2 text-soft">{t.account.otherDevices}</p>
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 max-w-md space-y-5">
         <TextField
           id="current-password"
-          label="Current password"
+          label={t.account.currentPassword}
           type="password"
           autoComplete="current-password"
           value={current}
@@ -70,7 +72,7 @@ function ChangePassword() {
         />
         <TextField
           id="new-password"
-          label="New password, at least 8 characters"
+          label={t.account.newPassword}
           type="password"
           autoComplete="new-password"
           minLength={8}
@@ -84,11 +86,11 @@ function ChangePassword() {
         )}
         {done && (
           <p role="status" className="notice">
-            The password was changed.
+            {t.account.passwordChanged}
           </p>
         )}
         <button type="submit" disabled={saving} className="btn btn-solid">
-          {saving ? 'Changing…' : 'Change password'}
+          {saving ? t.account.changing : t.account.changePassword}
         </button>
       </form>
     </section>
@@ -96,6 +98,7 @@ function ChangePassword() {
 }
 
 function DeleteAccount() {
+  const t = useT();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -110,7 +113,7 @@ function DeleteAccount() {
       await apiClient.deleteAccount(password);
       navigate('/');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'The account was not deleted. Try again.');
+      setError(errorText(err, (t) => t.account.deleteFailed));
       setDeleting(false);
     }
   };
@@ -118,18 +121,14 @@ function DeleteAccount() {
   return (
     <section aria-labelledby="delete-title">
       <h2 id="delete-title" className="heading text-4xl">
-        Delete account
+        {t.account.deleteTitle}
       </h2>
-      <p className="mt-2 max-w-[52ch] text-soft">
-        Deletes your folders with every document in them, also for people you share them with, and what your
-        confirmations taught the model. Documents you added to other people’s folders stay there. This cannot be
-        undone.
-      </p>
+      <p className="mt-2 max-w-[52ch] text-soft">{t.account.deleteIntro}</p>
       {open ? (
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 max-w-md space-y-5">
           <TextField
             id="delete-password"
-            label="Your password"
+            label={t.account.yourPassword}
             type="password"
             autoComplete="current-password"
             autoFocus
@@ -143,7 +142,7 @@ function DeleteAccount() {
           )}
           <div className="flex items-center gap-5">
             <button type="submit" disabled={deleting} className="btn border-poor text-poor">
-              {deleting ? 'Deleting…' : 'Delete my account and documents'}
+              {deleting ? t.account.deleting : t.account.deleteConfirm}
             </button>
             <button
               type="button"
@@ -155,13 +154,13 @@ function DeleteAccount() {
               }}
               className="link text-soft"
             >
-              Cancel
+              {t.common.cancel}
             </button>
           </div>
         </form>
       ) : (
         <button type="button" onClick={() => setOpen(true)} className="btn mt-6">
-          Delete account…
+          {t.account.deleteOpen}
         </button>
       )}
     </section>

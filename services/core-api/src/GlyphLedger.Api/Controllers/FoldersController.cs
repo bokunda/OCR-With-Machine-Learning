@@ -56,13 +56,13 @@ public sealed partial class FoldersController(
             name.Contains('/') ||
             name.Contains('\\'))
         {
-            return BadRequest(new { message = "Folder name must be 1-80 characters and cannot contain '..', '/', or '\\'." });
+            return BadRequest(ApiErrors.FolderNameInvalid);
         }
 
-        var slug = SlugNonAlphanumericRegex().Replace(name.ToLowerInvariant(), "-").Trim('-');
+        var slug = SlugNonAlphanumericRegex().Replace(SearchNormalizer.Normalize(name), "-").Trim('-');
         if (string.IsNullOrWhiteSpace(slug))
         {
-            return BadRequest(new { message = "Folder name must contain at least one alphanumeric character." });
+            return BadRequest(ApiErrors.FolderNameNeedsLetter);
         }
 
         var user = await GetCurrentUserAsync(ct);
@@ -77,7 +77,7 @@ public sealed partial class FoldersController(
             ct);
         if (exists)
         {
-            return Conflict(new { message = "You already have a folder with this name." });
+            return Conflict(ApiErrors.FolderExists);
         }
 
         var folder = new VirtualFolder
@@ -128,10 +128,7 @@ public sealed partial class FoldersController(
         var lockedDocument = folder.Documents.FirstOrDefault(d => !LockTracker.CanUserEdit(d.Id, userId));
         if (lockedDocument is not null)
         {
-            return Conflict(new
-            {
-                message = $"'{lockedDocument.OriginalFileName}' in this folder is currently locked by another user."
-            });
+            return Conflict(ApiErrors.FolderInUse(lockedDocument.OriginalFileName));
         }
 
         var documents = folder.Documents.ToList();
@@ -168,12 +165,12 @@ public sealed partial class FoldersController(
             u => u.Username.ToLower() == identifier || u.Email.ToLower() == identifier, ct);
         if (member is null)
         {
-            return NotFound(new { message = "No account has that username or email." });
+            return NotFound(ApiErrors.MemberNotFound);
         }
 
         if (member.Id == userId || folder.Members.Any(m => m.UserId == member.Id))
         {
-            return Conflict(new { message = $"{member.Username} already has access to this folder." });
+            return Conflict(ApiErrors.MemberExists(member.Username));
         }
 
         Db.FolderMembers.Add(new FolderMember { FolderId = id, UserId = member.Id });
@@ -204,7 +201,7 @@ public sealed partial class FoldersController(
     }
 
     private ObjectResult OwnerOnly() =>
-        StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the folder's owner can do that." });
+        StatusCode(StatusCodes.Status403Forbidden, ApiErrors.FolderOwnerOnly);
 
     [GeneratedRegex(@"[^a-z0-9]+")]
     private static partial Regex SlugNonAlphanumericRegex();
