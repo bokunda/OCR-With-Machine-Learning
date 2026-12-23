@@ -17,6 +17,29 @@ Users organize scanned images and multi-page PDFs into virtual folders, inspect 
 
 ---
 
+## Screenshots
+
+**Document Studio** — OCR boxes colored by confidence, detected faces, and an editable line list kept in sync, here with the edit lock held:
+
+![Document Studio showing a sample driver license with OCR and face boxes next to the recognized lines](docs/screenshots/document-studio.png)
+
+**Workspace** — virtual folders with the predicted type and confidence of every document:
+
+![Workspace with four analyzed sample documents](docs/screenshots/workspace.png)
+
+**ML Analytics** — cross-validated metrics, confusion matrix, and model version history:
+
+![ML Analytics dashboard with per-class metrics and a confusion matrix](docs/screenshots/ml-analytics.png)
+
+<details>
+<summary><strong>Classification and extracted fields</strong></summary>
+
+<img src="docs/screenshots/extracted-fields.png" alt="Classification probabilities and the document number and dates extracted from the sample driver license" width="560">
+
+</details>
+
+---
+
 ## 1-Command Quickstart (Docker Compose)
 
 Boot **PostgreSQL 16**, the **Python FastAPI AI Engine** (pre-installed with ONNX RapidOCR + multilingual Tesseract `eng`/`srp`/`srp_latn`/`fra`), the **.NET 9 Core API + SignalR Hub**, and the **React 19 + Nginx Reverse Proxy** with a single command:
@@ -25,14 +48,14 @@ Boot **PostgreSQL 16**, the **Python FastAPI AI Engine** (pre-installed with ONN
 docker compose up --build
 ```
 
-Once healthy, open **[http://localhost:8080](http://localhost:8080)** and click **"Sign in with Demo Account"** (or use the seeded reviewer credentials below):
+Once healthy, open **[http://localhost:8080](http://localhost:8080)** and click **"Continue with 1-Click Demo Account"** (or use the seeded reviewer credentials below):
 
 | Field | Value |
 | --- | --- |
 | **Web Studio URL** | `http://localhost:8080` |
 | **Demo Email / Username** | `demo@documind.local` (or `demo`) |
 | **Demo Password** | `Demo1234!` |
-| **Pre-Seeded Workspace** | `"Sample Documents"` folder with 4 live-analyzed samples (Driver License with Face Detection, Application Form, Multi-column Article, and Serbian Cyrillic Medical Document) |
+| **Pre-Seeded Workspace** | `"Sample Documents"` folder with 4 live-analyzed samples (Driver License with Face Detection, Application Form, Multi-column Article, and Serbian Latin Product Leaflet) |
 
 ---
 
@@ -148,7 +171,9 @@ OCR-With-Machine-Learning/
 │   ├── src/                        # api/, components/, context/, hooks/, pages/, types/
 │   ├── Dockerfile                  # Multi-stage Node 24 build -> Nginx 1.27 reverse proxy
 │   └── nginx.conf
-└── docker-compose.yml              # 1-command stack: postgres + ai-engine + core-api + web
+├── docs/DEPLOYMENT.md              # Running, deploying, configuring and backing up the stack
+├── docker-compose.yml              # 1-command stack: postgres + ai-engine + core-api + web
+└── docker-compose.prod.yml         # Production overlay: HTTPS via Caddy, mandatory secrets
 ```
 
 ---
@@ -208,22 +233,16 @@ uv run --project services/ai-engine python scripts/e2e_smoke_test.py
 
 ---
 
-## Cloud & Self-Hosted Deployment Guide
+## Deployment
 
-Because DocuMind Studio requires **zero external SaaS AI keys** and runs purely on CPU, it deploys cleanly to any container platform:
+The whole stack runs in Docker, uses only the CPU and needs no external API keys. On a Linux server with a domain, a production overlay adds automatic HTTPS and requires your own secrets:
 
-- **Single VPS (Hetzner / DigitalOcean / AWS Lightsail — Simplest):**
-  1. Clone the repository onto an Ubuntu 24.04 VPS (`2 vCPU / 4 GB RAM` recommended).
-  2. Write strong secrets to `.env` once (Compose reads it on every start; see `.env.example`). Never deploy with the defaults, which are public in this repository:
-     ```bash
-     printf 'JWT_SIGNING_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" > .env
-     docker compose up -d --build
-     ```
-  3. Put Caddy or Cloudflare Tunnel in front of port `8080` for automatic HTTPS + WSS (SignalR WebSockets work out of the box through `web/nginx.conf`).
-- **Render / Railway / Fly.io (Managed Multi-Service):**
-  - Deploy `services/ai-engine/Dockerfile` as an internal private service on port `8000` with a persistent disk mounted at `/app/data/models`.
-  - Provision a managed PostgreSQL 16 instance and deploy `services/core-api/Dockerfile` (repo root build context) with `Database__Provider=Postgres`, `Database__ConnectionString`, `AiEngine__BaseUrl=http://<ai-engine-internal-host>:8000`, `Jwt__SigningKey` (>= 32 chars), and a persistent volume at `/app/storage`.
-  - Deploy `web/Dockerfile` (updating `core-api:8080` in `web/nginx.conf` if hosted across separate public origins).
+```bash
+cp .env.example .env   # set DOMAIN, JWT_SIGNING_KEY and POSTGRES_PASSWORD
+docker compose up -d --build --wait
+```
+
+**[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** has the full guide: step-by-step server setup, configuration, backup and restore, updates, what to know before going public, and troubleshooting.
 
 ---
 
