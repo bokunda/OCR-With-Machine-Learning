@@ -166,6 +166,12 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<int>("PageNumber")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TablesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
                     b.Property<int>("Width")
                         .HasColumnType("INTEGER");
 

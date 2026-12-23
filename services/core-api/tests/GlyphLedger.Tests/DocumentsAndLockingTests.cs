@@ -860,7 +860,7 @@ public partial class DocumentsAndLockingTests
         Assert.Contains("Invoice", requests[0].Body);
 
         var classified = await client.ClassifyTextAsync(new AiClassifyRequest(
-            [new DocumentPageDto(1, 1, 1, "", [], [new OcrLineItemDto(Guid.Empty, 1, 0, "form text", "form text", false, 1, 0.1, 0.2, 0.3, 0.4)])],
+            [new DocumentPageDto(1, 1, 1, "", [], [new OcrLineItemDto(Guid.Empty, 1, 0, "form text", "form text", false, 1, 0.1, 0.2, 0.3, 0.4)], [])],
             [],
             false,
             DocumentCategory.Form), CancellationToken.None);

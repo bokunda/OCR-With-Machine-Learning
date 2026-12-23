@@ -22,13 +22,17 @@ public record OcrLineItemDto(
     double X2,
     double Y2);
 
+/// <summary>Rows of cells; a cell lists the index of every line of the page that is in it.</summary>
+public record DocumentTableDto(BoundingBoxDto Box, IReadOnlyList<IReadOnlyList<IReadOnlyList<int>>> Rows);
+
 public record DocumentPageDto(
     int PageNumber,
     int Width,
     int Height,
     string ImageUrl,
     IReadOnlyList<BoundingBoxDto> FaceBoxes,
-    IReadOnlyList<OcrLineItemDto> Lines);
+    IReadOnlyList<OcrLineItemDto> Lines,
+    IReadOnlyList<DocumentTableDto> Tables);
 
 /// <summary>
 /// A QR code or barcode. The kind says what the fields mean: "payment" (NBS IPS), "fiscal_receipt", "link" or "text".

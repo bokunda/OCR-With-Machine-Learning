@@ -171,6 +171,12 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<int>("PageNumber")
                         .HasColumnType("integer");
 
+                    b.Property<string>("TablesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("[]");
+
                     b.Property<int>("Width")
                         .HasColumnType("integer");
 

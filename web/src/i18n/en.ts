@@ -244,9 +244,9 @@ export const en = {
     },
     reading: 'Reading…',
     readAgain: 'Read again',
-    formats: { pdf: 'Searchable PDF', txt: 'Plain text', md: 'Markdown', json: 'JSON' },
+    formats: { pdf: 'Searchable PDF', xlsx: 'Tables in Excel', txt: 'Plain text', md: 'Markdown', json: 'JSON' },
     contents: 'Document contents',
-    tabs: { lines: 'Text', fields: 'Fields', type: 'Type', codes: 'Codes' },
+    tabs: { lines: 'Text', fields: 'Fields', type: 'Type', codes: 'Codes', tables: 'Tables' },
     readingDocument: 'Reading the document…',
     textSoon: 'The text will appear here in a moment.',
   },
@@ -277,6 +277,12 @@ export const en = {
       total_amount: 'Total',
       account: 'Bank account',
     } as Record<string, string>,
+  },
+
+  tables: {
+    title: (number: number, page: number) => `Table ${number}, page ${page}`,
+    hint: 'Each cell shows the text of its line, so a correction in the text shows up here too.',
+    download: 'Download as Excel',
   },
 
   codes: {

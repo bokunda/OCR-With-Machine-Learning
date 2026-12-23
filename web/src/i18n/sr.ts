@@ -243,9 +243,9 @@ export const sr: Messages = {
     },
     reading: 'Čitam…',
     readAgain: 'Pročitaj ponovo',
-    formats: { pdf: 'PDF sa pretragom', txt: 'Običan tekst', md: 'Markdown', json: 'JSON' },
+    formats: { pdf: 'PDF sa pretragom', xlsx: 'Tabele u Excelu', txt: 'Običan tekst', md: 'Markdown', json: 'JSON' },
     contents: 'Sadržaj dokumenta',
-    tabs: { lines: 'Tekst', fields: 'Polja', type: 'Tip', codes: 'Kodovi' },
+    tabs: { lines: 'Tekst', fields: 'Polja', type: 'Tip', codes: 'Kodovi', tables: 'Tabele' },
     readingDocument: 'Čitam dokument…',
     textSoon: 'Tekst će se uskoro pojaviti ovde.',
   },
@@ -299,6 +299,12 @@ export const sr: Messages = {
       urls: 'Linkovi',
       top_keywords: 'Ključne reči',
     },
+  },
+
+  tables: {
+    title: (number, page) => `Tabela ${number}, strana ${page}`,
+    hint: 'Ćelija prikazuje tekst svoje linije, pa se ispravka u tekstu vidi i ovde.',
+    download: 'Preuzmi kao Excel',
   },
 
   codes: {
@@ -502,6 +508,7 @@ export const sr: Messages = {
     file_type_mismatch: ({ extension }) => `Sadržaj fajla ne odgovara nastavku „${extension}“.`,
     export_format: 'Ovaj format izvoza ne postoji.',
     folder_export_format: 'Folder može da se izveze samo kao CSV ili Excel.',
+    no_tables: 'U ovom dokumentu nema tabela.',
     pdf_not_read: 'Dokument još nije pročitan, pa nema teksta za PDF.',
     original_missing: 'Originalni fajl nedostaje u skladištu.',
     pdf_failed: 'PDF nije napravljen. Pokušajte ponovo za koji trenutak.',

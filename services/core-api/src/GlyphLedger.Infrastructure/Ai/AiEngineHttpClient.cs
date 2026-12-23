@@ -63,7 +63,8 @@ public sealed class AiEngineHttpClient(
                     Bbox: ToBoundingBox(l.Bbox))).ToList(),
                 Faces: p.Faces.Select(ToBoundingBox).ToList(),
                 Codes: p.Codes?.Select(c => new AiCodeResult(
-                    c.Format, c.Text, c.Kind, c.Fields, c.Problems, ToBoundingBox(c.Bbox))).ToList())).ToList(),
+                    c.Format, c.Text, c.Kind, c.Fields, c.Problems, ToBoundingBox(c.Bbox))).ToList(),
+                Tables: p.Tables?.Select(t => new DocumentTableDto(ToBoundingBox(t.Bbox), t.Rows)).ToList())).ToList(),
             FullText: payload.FullText,
             HasFace: payload.HasFace,
             FaceCount: payload.FaceCount,
@@ -307,7 +308,12 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("rendered_png_base64")] string? RenderedPngBase64,
         [property: JsonPropertyName("lines")] List<WireOcrLine> Lines,
         [property: JsonPropertyName("faces")] List<WireBoundingBox> Faces,
-        [property: JsonPropertyName("codes")] List<WireCode>? Codes);
+        [property: JsonPropertyName("codes")] List<WireCode>? Codes,
+        [property: JsonPropertyName("tables")] List<WireTable>? Tables);
+
+    private sealed record WireTable(
+        [property: JsonPropertyName("bbox")] WireBoundingBox Bbox,
+        [property: JsonPropertyName("rows")] List<List<List<int>>> Rows);
 
     private sealed record WireCode(
         [property: JsonPropertyName("format")] string Format,

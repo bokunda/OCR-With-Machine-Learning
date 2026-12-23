@@ -24,6 +24,7 @@ from app.schemas import (
 )
 from app.vision.codes import read_codes
 from app.vision.face_detector import FaceDetector
+from app.vision.tables import find_tables
 
 router = APIRouter()
 
@@ -72,6 +73,7 @@ def _analyze_document_sync(
                 lines=lines,
                 faces=faces,
                 codes=read_codes(page_bgr),
+                tables=find_tables(page_bgr, lines),
             )
         )
 

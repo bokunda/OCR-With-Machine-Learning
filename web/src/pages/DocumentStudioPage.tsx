@@ -9,6 +9,7 @@ import { CodesPanel } from '../components/studio/CodesPanel';
 import { ExtractedFieldsPanel } from '../components/studio/ExtractedFieldsPanel';
 import { InteractivePageCanvas } from '../components/studio/InteractivePageCanvas';
 import { OcrLinesEditor } from '../components/studio/OcrLinesEditor';
+import { TablesPanel } from '../components/studio/TablesPanel';
 import { useAuth } from '../context/AuthContext';
 import { useDocumentCollaboration } from '../hooks/useDocumentCollaboration';
 import type {
@@ -38,7 +39,7 @@ export function DocumentStudioPage() {
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
   const [focusedLineIndex, setFocusedLineIndex] = useState<number | null>(null);
   const [editedTexts, setEditedTexts] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type' | 'codes'>('lines');
+  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type' | 'tables' | 'codes'>('lines');
 
   const [saving, setSaving] = useState(false);
   const [locking, setLocking] = useState(false);
@@ -374,12 +375,24 @@ export function DocumentStudioPage() {
     );
   }
 
+  const openLine = (page: number, lineIndex: number) => {
+    flushSync(() => {
+      setCurrentPage(page);
+      setActiveTab('lines');
+    });
+    const input = document.getElementById(`ocr-line-${lineIndex}`);
+    input?.scrollIntoView({ block: 'center' });
+    input?.focus({ preventScroll: true });
+  };
+
   const otherViewers = viewers.filter((v) => v.userId !== user?.id);
   const connectionProblem = connectionStatus !== 'connected';
+  const tableCount = doc.pages.reduce((count, page) => count + page.tables.length, 0);
   const tabs: { key: typeof activeTab; label: string; detail: string }[] = [
     { key: 'lines', label: t.studio.tabs.lines, detail: String(activePage?.lines.length ?? 0) },
     { key: 'fields', label: t.studio.tabs.fields, detail: String(Object.keys(doc.extractedFields ?? {}).length) },
     { key: 'type', label: t.studio.tabs.type, detail: categoryLabel(t, doc.confirmedType ?? doc.predictedType) },
+    ...(tableCount > 0 ? [{ key: 'tables' as const, label: t.studio.tabs.tables, detail: String(tableCount) }] : []),
     ...(doc.codes.length > 0
       ? [{ key: 'codes' as const, label: t.studio.tabs.codes, detail: String(doc.codes.length) }]
       : []),
@@ -478,7 +491,7 @@ export function DocumentStudioPage() {
             </button>
             {exportMenuOpen && (
               <div className="absolute right-0 z-20 -mt-0.5 w-44 border-2 border-ink bg-sheet">
-                {(['pdf', 'txt', 'md', 'json'] as const).map((format) => (
+                {(['pdf', ...(tableCount > 0 ? (['xlsx'] as const) : []), 'txt', 'md', 'json'] as const).map((format) => (
                   <button
                     key={format}
                     type="button"
@@ -524,17 +537,12 @@ export function DocumentStudioPage() {
             codes={doc.codes.filter((code) => code.pageNumber === activePage?.pageNumber)}
             onSelectCode={() => setActiveTab('codes')}
             emptyMessage={beingRead ? t.studio.readingDocument : undefined}
-            onSelectLine={(lineIdx) => {
-              flushSync(() => setActiveTab('lines'));
-              const input = document.getElementById(`ocr-line-${lineIdx}`);
-              input?.scrollIntoView({ block: 'center' });
-              input?.focus({ preventScroll: true });
-            }}
+            onSelectLine={(lineIndex) => openLine(currentPage, lineIndex)}
           />
         </div>
 
         <div className="flex min-w-0 flex-col bg-sheet lg:min-h-0 lg:border-l-2 lg:border-ink">
-          <div role="tablist" aria-label={t.studio.contents} className="flex border-b-2 border-ink">
+          <div role="tablist" aria-label={t.studio.contents} className="flex shrink-0 overflow-x-auto border-b-2 border-ink">
             {tabs.map(({ key, label, detail }) => (
               <button
                 key={key}
@@ -542,7 +550,7 @@ export function DocumentStudioPage() {
                 role="tab"
                 aria-selected={activeTab === key}
                 onClick={() => setActiveTab(key)}
-                className={`flex-1 border-r-2 border-ink px-3 py-3 text-lg font-bold last:border-r-0 ${
+                className={`flex-1 whitespace-nowrap border-r-2 border-ink px-3 py-3 text-lg font-bold last:border-r-0 ${
                   activeTab === key ? '' : 'bg-rule/60 hover:bg-marker'
                 }`}
               >
@@ -577,6 +585,16 @@ export function DocumentStudioPage() {
                 correctedFields={doc.correctedFields}
                 disabled={isReadOnly}
                 onSaveField={handleSaveField}
+              />
+            )}
+            {activeTab === 'tables' && (
+              <TablesPanel
+                pages={doc.pages}
+                editedTexts={editedTexts}
+                currentPage={currentPage}
+                onHoverLine={setHoveredLineIndex}
+                onSelectLine={openLine}
+                onDownload={() => void handleExport('xlsx')}
               />
             )}
             {activeTab === 'codes' && <CodesPanel codes={doc.codes} />}

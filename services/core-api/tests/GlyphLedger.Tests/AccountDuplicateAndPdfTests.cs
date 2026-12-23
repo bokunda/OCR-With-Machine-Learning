@@ -208,7 +208,7 @@ public partial class DocumentsAndLockingTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ai-engine.local/") };
         var client = new AiEngineHttpClient(http, NullLogger<AiEngineHttpClient>.Instance);
         var page = new DocumentPageDto(
-            2, 100, 100, "", [], [new OcrLineItemDto(Guid.NewGuid(), 2, 0, "abc", "abc", false, 1, 0.1, 0.2, 0.3, 0.4)]);
+            2, 100, 100, "", [], [new OcrLineItemDto(Guid.NewGuid(), 2, 0, "abc", "abc", false, 1, 0.1, 0.2, 0.3, 0.4)], []);
 
         using var original = new MemoryStream(ValidPngHeader);
         var pdf = await client.BuildSearchablePdfAsync(original, "scan.png", [page], CancellationToken.None);

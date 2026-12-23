@@ -19,6 +19,8 @@ public sealed class ExportController(
     IAiEngineClient aiClient,
     ILogger<ExportController> logger) : ApiControllerBase(db, lockTracker)
 {
+    private const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -30,7 +32,7 @@ public sealed class ExportController(
     public async Task<IActionResult> ExportDocument(Guid id, [FromQuery] string format = "json", CancellationToken ct = default)
     {
         var normalizedFormat = format.Trim().ToLowerInvariant();
-        if (normalizedFormat is not ("json" or "md" or "txt" or "pdf"))
+        if (normalizedFormat is not ("json" or "md" or "txt" or "pdf" or "xlsx"))
         {
             return BadRequest(ApiErrors.ExportFormat);
         }
@@ -46,6 +48,13 @@ public sealed class ExportController(
         if (normalizedFormat == "pdf")
         {
             return await ExportPdfAsync(doc, detail, $"{baseName}.pdf", ct);
+        }
+
+        if (normalizedFormat == "xlsx")
+        {
+            return detail.Pages.All(p => p.Tables.Count == 0)
+                ? Conflict(ApiErrors.NoTables)
+                : File(DocumentExporter.ToTablesXlsx(detail), XlsxContentType, $"{baseName}.xlsx");
         }
 
         var (content, contentType) = normalizedFormat switch
@@ -117,7 +126,7 @@ public sealed class ExportController(
             ? File(DocumentExporter.ToCsv(details), "text/csv; charset=utf-8", fileName)
             : File(
                 DocumentExporter.ToXlsx(folderName, details),
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                XlsxContentType,
                 fileName);
     }
 }

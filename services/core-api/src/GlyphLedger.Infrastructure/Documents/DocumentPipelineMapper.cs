@@ -60,7 +60,8 @@ public static class DocumentPipelineMapper
                 ImageStoredPath = imageStoredPath,
                 Width = pageResult.Width,
                 Height = pageResult.Height,
-                FaceBoxesJson = JsonSerializer.Serialize(pageResult.Faces, DbJsonOptions)
+                FaceBoxesJson = JsonSerializer.Serialize(pageResult.Faces, DbJsonOptions),
+                TablesJson = JsonSerializer.Serialize(pageResult.Tables ?? [], DbJsonOptions)
             });
 
             foreach (var lineResult in pageResult.Lines.OrderBy(l => l.LineIndex))
@@ -210,7 +211,8 @@ public static class DocumentPipelineMapper
                     Height: p.Height,
                     ImageUrl: $"/api/documents/{doc.Id}/pages/{p.PageNumber}/image",
                     FaceBoxes: faceBoxes,
-                    Lines: pageLines);
+                    Lines: pageLines,
+                    Tables: DeserializeOrDefault(p.TablesJson, static () => new List<DocumentTableDto>()));
             })
             .ToList();
     }

@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Domain.Entities;
 
 namespace GlyphLedger.Infrastructure.Documents;
 
-public static class DocumentExporter
+public static partial class DocumentExporter
 {
     private static readonly string[] FixedColumns = ["File", "Type", "Type confirmed", "Confidence", "Pages", "Added"];
 
@@ -126,6 +127,52 @@ public static class DocumentExporter
         workbook.SaveAs(stream);
         return stream.ToArray();
     }
+
+    /// <summary>One sheet for every table in the document.</summary>
+    public static byte[] ToTablesXlsx(DocumentDetailDto detail)
+    {
+        using var workbook = new XLWorkbook();
+        foreach (var page in detail.Pages.OrderBy(p => p.PageNumber))
+        {
+            var texts = page.Lines.ToDictionary(l => l.LineIndex, l => l.Text);
+            foreach (var table in page.Tables)
+            {
+                var sheet = workbook.AddWorksheet($"Table {workbook.Worksheets.Count + 1} (page {page.PageNumber})");
+                for (var row = 0; row < table.Rows.Count; row++)
+                {
+                    for (var column = 0; column < table.Rows[row].Count; column++)
+                    {
+                        var text = string.Join(' ', table.Rows[row][column].Select(i => texts.GetValueOrDefault(i, string.Empty)));
+                        var cell = sheet.Cell(row + 1, column + 1);
+                        if (PlainNumber().IsMatch(text) && ParseAmount(text) is { } number)
+                        {
+                            cell.Value = number;
+                            cell.Style.NumberFormat.Format = text.Contains(',') || text.Contains('.') ? "#,##0.00" : "0";
+                        }
+                        else if (text.Length > 0)
+                        {
+                            // Set as text, so that nothing from a scan ever runs as a formula.
+                            cell.Value = TruncateForExcel(text);
+                        }
+                    }
+                }
+
+                sheet.Columns().AdjustToContents(8d, 60d);
+            }
+        }
+
+        workbook.Properties.Title = detail.OriginalFileName;
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// Amounts with two decimals and short whole numbers. "1.000" may be one or a thousand, and "007" and long numbers
+    /// are codes, so those stay text.
+    /// </summary>
+    [GeneratedRegex(@"^-?(?:\d{1,3}(?:[ .,]\d{3})+|\d+)[.,]\d{2}$|^-?(?:0|[1-9]\d{0,5})$")]
+    private static partial Regex PlainNumber();
 
     private static readonly (string Header, string Field)[] InvoiceColumns =
     [

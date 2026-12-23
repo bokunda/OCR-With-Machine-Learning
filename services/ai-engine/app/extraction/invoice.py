@@ -149,15 +149,15 @@ def _beside(line: PlacedLine, lines: list[PlacedLine]) -> list[PlacedLine]:
     return sorted(row, key=lambda other: other.x1)
 
 
-def _below(line: PlacedLine, lines: list[PlacedLine]) -> PlacedLine | None:
-    """The nearest line under this one, if it is close and in the same column."""
+def _below(line: PlacedLine, lines: list[PlacedLine], reach: float = 1.5) -> PlacedLine | None:
+    """The nearest line under this one in the same column, if it is within reach, measured in line heights."""
     column = [
         other
         for other in lines
         if other.page == line.page
         and other.middle > line.middle
         and other.y1 >= line.middle
-        and other.y1 - line.y2 < 1.5 * line.height
+        and other.y1 - line.y2 < reach * line.height
         and min(other.x2, line.x2) > max(other.x1, line.x1)
     ]
     return min(column, key=lambda other: (other.y1, other.x1), default=None)
@@ -185,7 +185,9 @@ def _labelled[T](
                     beside = " ".join(other.text for other in _beside(line, lines))
                     value = (read_row or read)(beside) if beside else None
                     below = _below(line, lines) if value is None else None
-                    if below is not None:
+                    under_it = _below(below, lines, reach=4) if below is not None else None
+                    # With one more value under it, this is a column of items and not the answer.
+                    if below is not None and (under_it is None or (read_alone or read)(under_it.text) is None):
                         value = (read_alone or read)(below.text)
                 if value is not None:
                     return value

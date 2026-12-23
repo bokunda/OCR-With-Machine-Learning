@@ -139,6 +139,7 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ImageStoredPath).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.TablesJson).IsRequired().HasDefaultValue("[]");
             entity.Property(e => e.FaceBoxesJson).IsRequired();
             entity.HasIndex(e => new { e.DocumentId, e.PageNumber }).IsUnique();
         });

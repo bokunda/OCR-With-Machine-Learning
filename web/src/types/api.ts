@@ -28,7 +28,7 @@ export interface DuplicateDocumentDto {
   folderName: string;
 }
 
-export type DocumentExportFormat = 'pdf' | 'txt' | 'md' | 'json';
+export type DocumentExportFormat = 'pdf' | 'txt' | 'md' | 'json' | 'xlsx';
 
 export interface LoginRequest {
   usernameOrEmail: string;
@@ -86,12 +86,19 @@ export interface OcrLineItemDto {
   y2: number;
 }
 
+/** Rows of cells; a cell lists the index of every line of the page that is in it. */
+export interface DocumentTableDto {
+  box: BoundingBoxDto;
+  rows: number[][][];
+}
+
 export interface DocumentPageDto {
   pageNumber: number;
   width: number;
   height: number;
   imageUrl: string;
   faceBoxes: BoundingBoxDto[];
+  tables: DocumentTableDto[];
   lines: OcrLineItemDto[];
 }
 

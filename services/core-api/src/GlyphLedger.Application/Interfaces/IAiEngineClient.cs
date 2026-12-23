@@ -25,7 +25,8 @@ public record AiPageResult(
     string? RenderedPngBase64,
     IReadOnlyList<AiOcrLineResult> Lines,
     IReadOnlyList<BoundingBoxDto> Faces,
-    IReadOnlyList<AiCodeResult>? Codes = null);
+    IReadOnlyList<AiCodeResult>? Codes = null,
+    IReadOnlyList<DocumentTableDto>? Tables = null);
 
 public record AiClassificationResult(
     DocumentCategory PredictedCategory,

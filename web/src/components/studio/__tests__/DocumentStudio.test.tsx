@@ -5,6 +5,7 @@ import { InteractivePageCanvas } from '../InteractivePageCanvas';
 import { OcrLinesEditor } from '../OcrLinesEditor';
 import { ExtractedFieldsPanel } from '../ExtractedFieldsPanel';
 import { CodesPanel } from '../CodesPanel';
+import { TablesPanel } from '../TablesPanel';
 import { ClassificationCard } from '../ClassificationCard';
 import type { DocumentPageDto, OcrLineItemDto } from '../../../types/api';
 
@@ -43,6 +44,7 @@ const samplePage: DocumentPageDto = {
   height: 1400,
   imageUrl: '/api/documents/doc-1/pages/1/image',
   faceBoxes: [{ x1: 0.05, y1: 0.2, x2: 0.3, y2: 0.55 }],
+  tables: [],
   lines: sampleLines,
 };
 
@@ -157,6 +159,25 @@ describe('Document Studio interactive components', () => {
 
     const saveButton = screen.getByRole('button', { name: /save changes/i });
     expect(saveButton).toBeDisabled();
+  });
+
+  it('shows tables with corrected text and leads from a cell to its line', () => {
+    const onSelectLine = vi.fn();
+    const [first, second] = samplePage.lines;
+    const table = { box: samplePage.faceBoxes[0], rows: [[[first.lineIndex], [second.lineIndex]], [[], []]] };
+    render(
+      <TablesPanel
+        pages={[{ ...samplePage, tables: [table] }]}
+        editedTexts={{ [first.id]: 'Corrected' }}
+        currentPage={1}
+        onHoverLine={vi.fn()}
+        onSelectLine={onSelectLine}
+        onDownload={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByRole('cell')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Corrected' }));
+    expect(onSelectLine).toHaveBeenCalledWith(1, first.lineIndex);
   });
 
   it('explains codes and links only to web addresses', () => {

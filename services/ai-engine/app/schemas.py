@@ -94,6 +94,13 @@ class CodeDto(BaseModel):
     bbox: BoundingBox
 
 
+class TableDto(BaseModel):
+    """A table as rows of cells. A cell lists the line_index of every line in it, so it never copies their text."""
+
+    bbox: BoundingBox
+    rows: list[list[list[int]]]
+
+
 class PageAnalysis(BaseModel):
     page_number: int
     width: int
@@ -102,6 +109,7 @@ class PageAnalysis(BaseModel):
     lines: list[OcrLineDto]
     faces: list[BoundingBox]
     codes: list[CodeDto] = Field(default_factory=list)
+    tables: list[TableDto] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):

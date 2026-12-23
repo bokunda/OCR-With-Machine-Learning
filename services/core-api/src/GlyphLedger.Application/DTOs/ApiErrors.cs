@@ -106,9 +106,12 @@ public static class ApiErrors
 
     // Export
     public static readonly ApiError ExportFormat =
-        new("export_format", "Export format must be 'json', 'md', 'txt', or 'pdf'.");
+        new("export_format", "Export format must be 'json', 'md', 'txt', 'pdf', or 'xlsx'.");
     public static readonly ApiError FolderExportFormat =
         new("folder_export_format", "Folder export format must be 'csv' or 'xlsx'.");
+    public static readonly ApiError NoTables =
+        new("no_tables", "No tables were found in this document.");
+
     public static readonly ApiError PdfNotRead =
         new("pdf_not_read", "This document has not been read yet, so there is no text to put in a PDF.");
     public static readonly ApiError OriginalMissing =
