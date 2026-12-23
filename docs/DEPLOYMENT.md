@@ -118,7 +118,7 @@ Request limits can be changed on `core-api` with `RateLimits__<name>`:
 | `Retrain` | 5 in 10 minutes | account |
 | `Sharing` | 20 in 10 minutes | account |
 
-The address limits rely on the `X-Forwarded-For` header that Caddy writes. Behind another proxy, make sure it overwrites that header instead of passing on what the visitor sent.
+The address limits count by the address that connects to nginx, and ignore any `X-Forwarded-For` a visitor sends. The production overlay sets `VISITOR_ADDRESS` on `web` so that nginx uses the header Caddy writes instead. Behind another proxy, set it to `$http_x_forwarded_for` as well, and make sure that proxy overwrites the header and is the only way to reach nginx; without it, all visitors share one limit.
 
 ## Operations
 

@@ -8,7 +8,10 @@ COPY . .
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+# The address passed on for per-visitor limits. By default a header sent by the visitor is ignored; behind a trusted
+# proxy, set this to $http_x_forwarded_for.
+ENV VISITOR_ADDRESS='$remote_addr' NGINX_ENVSUBST_FILTER='^VISITOR_ADDRESS$'
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
