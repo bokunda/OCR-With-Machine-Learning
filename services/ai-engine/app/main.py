@@ -17,7 +17,7 @@ def create_app(
     models_dir: Path | None = None,
     active_learning_path: Path | None = None,
 ) -> FastAPI:
-    """Create and configure the DocuMind FastAPI AI engine application."""
+    """Create and configure the GlyphLedger FastAPI AI engine application."""
     resolved_seed = Path(seed_csv_path or os.environ.get("AI_ENGINE_SEED_CSV") or (_BASE_DATA_DIR / "seed_dataset.csv"))
     resolved_models = Path(models_dir or os.environ.get("AI_ENGINE_MODELS_DIR") or (_BASE_DATA_DIR / "models"))
     resolved_active = Path(
@@ -41,7 +41,7 @@ def create_app(
         yield
 
     fastapi_app = FastAPI(
-        title="DocuMind AI Engine",
+        title="GlyphLedger AI Engine",
         version="0.1.0",
         lifespan=lifespan,
     )

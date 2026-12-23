@@ -22,7 +22,7 @@ export function AppLayout() {
               </div>
               <div className="leading-tight">
                 <span className="block text-sm font-bold tracking-tight text-white">
-                  DocuMind Studio
+                  GlyphLedger
                 </span>
                 <span className="block text-[10px] font-medium uppercase tracking-wider text-indigo-300/80">
                   OCR &bull; Vision &bull; Active ML

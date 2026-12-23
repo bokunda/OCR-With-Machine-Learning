@@ -1,15 +1,17 @@
+name: glyphledger
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-documind}
-      POSTGRES_USER: ${POSTGRES_USER:-documind}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-documind_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-glyphledger}
+      POSTGRES_USER: ${POSTGRES_USER:-glyphledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-glyphledger_dev_password}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-documind} -d $${POSTGRES_DB:-documind}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-glyphledger} -d $${POSTGRES_DB:-glyphledger}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -45,13 +47,13 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       Database__Provider: Postgres
-      Database__ConnectionString: Host=postgres;Port=5432;Database=${POSTGRES_DB:-documind};Username=${POSTGRES_USER:-documind};Password=${POSTGRES_PASSWORD:-documind_dev_password}
+      Database__ConnectionString: Host=postgres;Port=5432;Database=${POSTGRES_DB:-glyphledger};Username=${POSTGRES_USER:-glyphledger};Password=${POSTGRES_PASSWORD:-glyphledger_dev_password}
       Database__AutoCreate: "true"
       Storage__RootPath: /app/storage
       AiEngine__BaseUrl: http://ai-engine:8000
       DemoSeed__Enabled: "true"
       DemoSeed__SampleDocumentsPath: /app/sample-documents
-      Jwt__SigningKey: ${JWT_SIGNING_KEY:-DocuMind-Docker-Compose-Signing-Key-Change-In-Production-2026!}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:-GlyphLedger-Docker-Compose-Signing-Key-Change-In-Production-2026!}
     volumes:
       - docstorage:/app/storage
     healthcheck:

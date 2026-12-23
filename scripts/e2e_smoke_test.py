@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-DocuMind Studio — Live End-to-End Cross-Service Integration Smoke Test.
+GlyphLedger — Live End-to-End Cross-Service Integration Smoke Test.
 
 Boots LIVE `services/ai-engine` (FastAPI/Uvicorn) and LIVE `services/core-api` (.NET 9 Kestrel)
 on ephemeral localhost ports with isolated temporary SQLite DB, file storage, and model directories,
 then verifies the complete user & ML workflow across both services:
-  1. Demo Seed Login (`demo@documind.local` / `Demo1234!`) & pre-seeded "Sample Documents" folder (4 docs)
+  1. Demo Seed Login (`demo@glyphledger.local` / `Demo1234!`) & pre-seeded "Sample Documents" folder (4 docs)
   2. Multimodal analysis verification on `id-driver-license.png` (face detection, IdCard prediction,
      normalized [0..1] OCR boxes, and authenticated page image retrieval via `?access_token=`)
   3. Fresh multipart document upload (`form-application.jpg`) with OCR lines & extracted fields
@@ -33,7 +33,7 @@ import httpx
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AI_ENGINE_DIR = REPO_ROOT / "services" / "ai-engine"
-CORE_API_CSPROJ = REPO_ROOT / "services" / "core-api" / "src" / "DocuMind.Api" / "DocuMind.Api.csproj"
+CORE_API_CSPROJ = REPO_ROOT / "services" / "core-api" / "src" / "GlyphLedger.Api" / "GlyphLedger.Api.csproj"
 SAMPLE_DOCS_DIR = REPO_ROOT / "sample-documents"
 
 
@@ -105,9 +105,9 @@ def terminate_process_tree(proc: subprocess.Popen[Any] | None) -> None:
 
 
 def main() -> int:
-    print("=== DocuMind Studio Live End-to-End Integration Smoke Test ===")
+    print("=== GlyphLedger Live End-to-End Integration Smoke Test ===")
 
-    temp_dir = Path(tempfile.mkdtemp(prefix="documind_e2e_"))
+    temp_dir = Path(tempfile.mkdtemp(prefix="glyphledger_e2e_"))
     ai_log_file = None
     api_log_file = None
     ai_proc: subprocess.Popen[Any] | None = None
@@ -119,7 +119,7 @@ def main() -> int:
         active_learning_path = temp_dir / "active_learning.jsonl"
         storage_dir = temp_dir / "storage"
         storage_dir.mkdir(parents=True, exist_ok=True)
-        sqlite_db_path = temp_dir / "documind_e2e.db"
+        sqlite_db_path = temp_dir / "glyphledger_e2e.db"
 
         ai_port = find_free_port()
         api_port = find_free_port()
@@ -180,7 +180,7 @@ def main() -> int:
             "AiEngine__BaseUrl": ai_base_url,
             "DemoSeed__Enabled": "true",
             "DemoSeed__SampleDocumentsPath": str(SAMPLE_DOCS_DIR),
-            "Jwt__SigningKey": "DocuMind-E2E-Live-Integration-Signing-Key-2026-Secure!",
+            "Jwt__SigningKey": "GlyphLedger-E2E-Live-Integration-Signing-Key-2026-Secure!",
         }
         print(f"[0/6] Starting live .NET 9 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
         api_proc = subprocess.Popen(
@@ -205,7 +205,7 @@ def main() -> int:
             print("[1/6] Verifying demo login and seeded 'Sample Documents' folder...")
             login_resp = client.post(
                 "/api/auth/login",
-                json={"usernameOrEmail": "demo@documind.local", "password": "Demo1234!"},
+                json={"usernameOrEmail": "demo@glyphledger.local", "password": "Demo1234!"},
             )
             assert login_resp.status_code == 200, f"Login failed: {login_resp.status_code} {login_resp.text}"
             auth_data = login_resp.json()
@@ -323,7 +323,7 @@ def main() -> int:
                 "/api/auth/register",
                 json={
                     "username": "reviewer2",
-                    "email": "reviewer2@documind.local",
+                    "email": "reviewer2@glyphledger.local",
                     "firstName": "Second",
                     "lastName": "Reviewer",
                     "password": "Reviewer2Password!",

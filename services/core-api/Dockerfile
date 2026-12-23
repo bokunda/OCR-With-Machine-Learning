@@ -1,16 +1,16 @@
 FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /src
 
-COPY services/core-api/src/DocuMind.Domain/DocuMind.Domain.csproj services/core-api/src/DocuMind.Domain/
-COPY services/core-api/src/DocuMind.Application/DocuMind.Application.csproj services/core-api/src/DocuMind.Application/
-COPY services/core-api/src/DocuMind.Infrastructure/DocuMind.Infrastructure.csproj services/core-api/src/DocuMind.Infrastructure/
-COPY services/core-api/src/DocuMind.Api/DocuMind.Api.csproj services/core-api/src/DocuMind.Api/
+COPY services/core-api/src/GlyphLedger.Domain/GlyphLedger.Domain.csproj services/core-api/src/GlyphLedger.Domain/
+COPY services/core-api/src/GlyphLedger.Application/GlyphLedger.Application.csproj services/core-api/src/GlyphLedger.Application/
+COPY services/core-api/src/GlyphLedger.Infrastructure/GlyphLedger.Infrastructure.csproj services/core-api/src/GlyphLedger.Infrastructure/
+COPY services/core-api/src/GlyphLedger.Api/GlyphLedger.Api.csproj services/core-api/src/GlyphLedger.Api/
 
-RUN dotnet restore services/core-api/src/DocuMind.Api/DocuMind.Api.csproj
+RUN dotnet restore services/core-api/src/GlyphLedger.Api/GlyphLedger.Api.csproj
 
 COPY services/core-api/src/ services/core-api/src/
 
-RUN dotnet publish services/core-api/src/DocuMind.Api/DocuMind.Api.csproj \
+RUN dotnet publish services/core-api/src/GlyphLedger.Api/GlyphLedger.Api.csproj \
     -c Release \
     -o /app/publish \
     --no-restore
@@ -31,4 +31,4 @@ ENV ASPNETCORE_URLS=http://+:8080 \
 
 EXPOSE 8080
 
-ENTRYPOINT ["dotnet", "DocuMind.Api.dll"]
+ENTRYPOINT ["dotnet", "GlyphLedger.Api.dll"]

@@ -54,10 +54,10 @@ jobs:
           dotnet-version: "9.0.x"
 
       - name: Restore dependencies
-        run: dotnet restore services/core-api/DocuMind.sln
+        run: dotnet restore services/core-api/GlyphLedger.sln
 
       - name: Build & test with warnings as errors
-        run: dotnet test services/core-api/DocuMind.sln --configuration Release --no-restore -p:TreatWarningsAsErrors=true
+        run: dotnet test services/core-api/GlyphLedger.sln --configuration Release --no-restore -p:TreatWarningsAsErrors=true
 
   web:
     name: React 19 Document Studio (Vitest + Build)

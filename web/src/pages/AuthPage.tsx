@@ -42,14 +42,14 @@ export function AuthPage() {
     setDemoLoading(true);
     setError(null);
     try {
-      await login({ usernameOrEmail: 'demo@documind.local', password: 'Demo1234!' });
+      await login({ usernameOrEmail: 'demo@glyphledger.local', password: 'Demo1234!' });
       navigate('/workspace');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         try {
           await register({
             username: 'demo',
-            email: 'demo@documind.local',
+            email: 'demo@glyphledger.local',
             firstName: 'Demo',
             lastName: 'Reviewer',
             password: 'Demo1234!',
@@ -78,7 +78,7 @@ export function AuthPage() {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white shadow-lg shadow-indigo-500/25">
             <FileScan className="h-6 w-6" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-white">DocuMind Studio</h1>
+          <h1 className="text-xl font-bold tracking-tight text-white">GlyphLedger</h1>
           <p className="mt-1 text-xs text-slate-400">
             Intelligent OCR, Computer Vision &amp; Active Learning Document Platform
           </p>
@@ -150,7 +150,7 @@ export function AuthPage() {
                 required
                 value={usernameOrEmail}
                 onChange={(e) => setUsernameOrEmail(e.target.value)}
-                placeholder="demo@documind.local"
+                placeholder="demo@glyphledger.local"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
               />
             </div>
