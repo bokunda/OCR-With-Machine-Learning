@@ -84,3 +84,45 @@ def test_extract_document_and_unknown_metadata():
         assert any("USD 25000" in m for m in fields["monetary_amounts"])
         assert len(fields["top_keywords"]) <= 6
         assert "architecture" in fields["top_keywords"]
+
+
+def test_extract_id_card_when_ocr_drops_spaces_after_labels():
+    # Actual RapidOCR output for sample-documents/id-driver-license.png (relevant lines).
+    lines = [
+        "NEW YORK STATE",
+        "DRIVERLICENSE",
+        "ID123456789",
+        "2345ANYWHERESTREET",
+        "YOURCITY,NY12345",
+        "DOB08/31/1978",
+        "Expires08/31/2021",
+        "lssued08/31/2013",
+        "ABC3456789",
+    ]
+    fields = extract_fields("IdCard", "\n".join(lines), lines)
+
+    assert fields["document_number"] == "123456789"
+    assert fields["date_of_birth"] == "08/31/1978"
+    assert fields["expiry_date"] == "08/31/2021"
+    assert fields["dates_found"] == ["08/31/1978", "08/31/2021", "08/31/2013"]
+    # The card has no name label, so no name is guessed.
+    assert fields["full_name"] is None
+
+
+def test_extract_id_card_labels_without_separator_use_label_not_position():
+    lines = ["Issued 08/31/2013", "Expires 08/31/2021", "DOB 08/31/1978", "ID 123 456 789"]
+    fields = extract_fields("IdCard", "\n".join(lines), lines)
+
+    assert fields["date_of_birth"] == "08/31/1978"
+    assert fields["expiry_date"] == "08/31/2021"
+    assert fields["document_number"] == "123 456 789"
+
+
+def test_extract_id_card_never_reports_a_label_or_date_as_document_number():
+    lines = ["DOB08/31/1978", "Expires08/31/2021", "No 12-12-2020"]
+    assert extract_fields("IdCard", "\n".join(lines), lines)["document_number"] is None
+
+
+def test_dates_are_not_matched_inside_longer_digit_runs():
+    text = "Ref 9912/12/20201 Published March10,2026"
+    assert extract_fields("Document", text, [text])["dates"] == ["March10,2026"]
