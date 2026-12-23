@@ -74,6 +74,9 @@ public interface IAiEngineClient
         IReadOnlyList<DocumentPageDto> pages,
         CancellationToken ct);
 
+    /// <summary>Four [x, y] corners of the sheet in a photo, clockwise from the top left, or null when none are clear.</summary>
+    Task<double[][]?> FindPageCornersAsync(Stream photo, CancellationToken ct);
+
     Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(
         string fullText,
         DocumentCategory category,

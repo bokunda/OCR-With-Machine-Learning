@@ -219,6 +219,31 @@ public partial class DocumentsAndLockingTests
     }
 
     [Fact]
+    public async Task PageCorners_AreSuggested_AndNothingIsStored()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("corners", "corners@glyphledger.local");
+        async Task<HttpResponseMessage> AskAsync(byte[] photo)
+        {
+            using var form = new MultipartFormDataContent();
+            var part = new ByteArrayContent(photo);
+            part.Headers.ContentType = new("image/jpeg");
+            form.Add(part, "file", "blob");
+            return await harness.Client.PostAsync("/api/documents/page-corners", form);
+        }
+
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0];
+        var found = await (await AskAsync(jpeg)).Content.ReadFromJsonAsync<PageCornersDto>(JsonOptions);
+        Assert.Equal([0.9, 0.1], found!.Corners![1]);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await AskAsync("%PDF-1.7 not a photo"u8.ToArray())).StatusCode);
+
+        // The reader being away only means there is no suggestion.
+        harness.FakeAi.ThrowOnAnalyze = true;
+        var none = await (await AskAsync(jpeg)).Content.ReadFromJsonAsync<PageCornersDto>(JsonOptions);
+        Assert.Null(none!.Corners);
+    }
+
+    [Fact]
     public async Task Tables_FollowCorrections_AndExportAsRealNumbers()
     {
         await using var harness = await TestHarness.CreateAsync();

@@ -19,10 +19,12 @@ from app.schemas import (
     HealthResponse,
     ModelMetrics,
     PageAnalysis,
+    PageCornersResponse,
     TextPage,
     TrainableCategory,
 )
 from app.vision.codes import read_codes
+from app.vision.corners import find_page_corners
 from app.vision.face_detector import FaceDetector
 from app.vision.tables import find_tables
 
@@ -190,6 +192,22 @@ async def searchable_pdf(file: UploadFile = File(...), pages: UploadFile = File(
     except InvalidDocumentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return Response(pdf, media_type="application/pdf")
+
+
+def _find_corners_sync(file_bytes: bytes) -> PageCornersResponse:
+    if file_bytes.startswith(b"%PDF"):
+        raise InvalidDocumentError("A photo is needed, not a PDF.")
+    pages, _ = load_document_pages(file_bytes, "photo.jpg")
+    return PageCornersResponse(corners=find_page_corners(pages[0]))
+
+
+@router.post("/v1/page-corners", response_model=PageCornersResponse)
+async def page_corners(file: UploadFile = File(...)) -> PageCornersResponse:
+    """Suggest where the sheet of paper is in a photo. Nothing is stored."""
+    try:
+        return await run_in_threadpool(_find_corners_sync, await file.read(MAX_FILE_BYTES + 1))
+    except InvalidDocumentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/v1/classify", response_model=ClassifyResponse)

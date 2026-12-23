@@ -117,6 +117,19 @@ public sealed class AiEngineHttpClient(
             ct);
     }
 
+    public async Task<double[][]?> FindPageCornersAsync(Stream photo, CancellationToken ct)
+    {
+        using var form = new MultipartFormDataContent();
+        using var fileContent = new StreamContent(new NonClosingStream(photo));
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(fileContent, "file", "photo.jpg");
+        var payload = await SendAsync<WirePageCorners>(
+            () => httpClient.PostAsync("v1/page-corners", form, ct),
+            "POST v1/page-corners",
+            ct);
+        return payload.Corners;
+    }
+
     public async Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(
         string fullText,
         DocumentCategory category,
@@ -310,6 +323,8 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("faces")] List<WireBoundingBox> Faces,
         [property: JsonPropertyName("codes")] List<WireCode>? Codes,
         [property: JsonPropertyName("tables")] List<WireTable>? Tables);
+
+    private sealed record WirePageCorners([property: JsonPropertyName("corners")] double[][]? Corners);
 
     private sealed record WireTable(
         [property: JsonPropertyName("bbox")] WireBoundingBox Bbox,

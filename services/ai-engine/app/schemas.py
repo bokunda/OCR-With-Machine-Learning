@@ -147,6 +147,12 @@ class ActiveLearningSampleRequest(BaseModel):
     source: str = Field(default="", max_length=64)
 
 
+class PageCornersResponse(BaseModel):
+    """Four (x, y) corners as fractions of the photo, clockwise from the top left, or null when none are clear."""
+
+    corners: list[tuple[float, float]] | None
+
+
 class HealthResponse(BaseModel):
     status: str
     model_version: str

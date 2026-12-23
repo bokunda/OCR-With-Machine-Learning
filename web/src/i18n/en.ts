@@ -221,6 +221,22 @@ export const en = {
     },
   },
 
+  capture: {
+    take: 'Take a photo',
+    another: 'Take another photo',
+    title: 'Mark the page',
+    photo: 'The photo you took',
+    hint: 'Drag the corners onto the corners of the paper. The page is then cut out and straightened.',
+    looking: 'Looking for the page…',
+    crossed: 'The corners are crossed or too close together.',
+    corners: ['Top left corner', 'Top right corner', 'Bottom right corner', 'Bottom left corner'],
+    crop: 'Crop and straighten',
+    whole: 'Use the whole photo',
+    fileName: 'Photo',
+    unreadable: 'This photo could not be opened. Try taking it again.',
+    failed: 'The photo could not be straightened. Try again, or use the whole photo.',
+  },
+
   studio: {
     loadFailed: 'Failed to load document.',
     someone: 'another user',

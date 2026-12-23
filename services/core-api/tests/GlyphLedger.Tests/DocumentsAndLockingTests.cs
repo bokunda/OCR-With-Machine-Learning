@@ -1299,6 +1299,10 @@ public partial class DocumentsAndLockingTests
 
         public IReadOnlyList<DocumentPageDto>? LastPdfPages { get; private set; }
 
+        public Task<double[][]?> FindPageCornersAsync(Stream photo, CancellationToken ct) => ThrowOnAnalyze
+            ? throw new HttpRequestException("Simulated AI engine offline")
+            : Task.FromResult<double[][]?>([[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]);
+
         public Task<byte[]> BuildSearchablePdfAsync(
             Stream fileStream, string fileName, IReadOnlyList<DocumentPageDto> pages, CancellationToken ct)
         {

@@ -1,3 +1,4 @@
+import type { Corners } from '../capture/perspective';
 import type {
   AuthResponse,
   ConfirmedDocumentCategory,
@@ -381,6 +382,17 @@ export const apiClient = {
       method: 'POST',
       body: formData,
     });
+  },
+
+  /** Where the sheet is in a small copy of a photo, or null when that is not clear. */
+  async findPageCorners(preview: Blob): Promise<Corners | null> {
+    const formData = new FormData();
+    formData.append('file', preview, 'photo.jpg');
+    const { corners } = await requestJson<{ corners: [number, number][] | null }>('/api/documents/page-corners', {
+      method: 'POST',
+      body: formData,
+    });
+    return corners && (corners.map(([x, y]) => ({ x, y })) as Corners);
   },
 
   getDocument(id: string): Promise<DocumentDetailDto> {

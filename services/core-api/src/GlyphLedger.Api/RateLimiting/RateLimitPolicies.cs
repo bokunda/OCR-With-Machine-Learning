@@ -15,6 +15,7 @@ public static class RateLimitPolicies
     public const string Login = "Login";
     public const string Register = "Register";
     public const string Upload = "Upload";
+    public const string Capture = "Capture";
     public const string Retrain = "Retrain";
     public const string Sharing = "Sharing";
 
@@ -24,6 +25,7 @@ public static class RateLimitPolicies
             Add(options, Login, permits: 10, TimeSpan.FromMinutes(1), ClientAddress);
             Add(options, Register, permits: 10, TimeSpan.FromHours(1), ClientAddress);
             Add(options, Upload, permits: 60, TimeSpan.FromMinutes(10), Account);
+            Add(options, Capture, permits: 120, TimeSpan.FromMinutes(10), Account);
             Add(options, Retrain, permits: 5, TimeSpan.FromMinutes(10), Account);
             Add(options, Sharing, permits: 20, TimeSpan.FromMinutes(10), Account);
 

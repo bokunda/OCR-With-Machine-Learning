@@ -16,12 +16,14 @@ namespace GlyphLedger.Api.Controllers;
 public sealed class DocumentsController(
     GlyphLedgerDbContext db,
     IFileStorageService fileStorage,
+    IAiEngineClient aiClient,
     IDocumentLockTracker lockTracker,
     DocumentProcessingQueue processingQueue,
     ILogger<DocumentsController> logger) : ApiControllerBase(db, lockTracker)
 {
     private const int MaxLanguageHintLength = 32;
     private const int MaxFileNameLength = 260;
+    private const int MaxPreviewBytes = 2 * 1024 * 1024;
 
     [HttpGet("/api/folders/{folderId:guid}/documents")]
     public async Task<ActionResult<IReadOnlyList<DocumentSummaryDto>>> GetFolderDocuments(
@@ -165,6 +167,43 @@ public sealed class DocumentsController(
         return Created(
             $"/api/folders/{folder.Id}/documents",
             createdDocs.Select(d => DocumentPipelineMapper.ToDetailDto(d, LockTracker)).ToList());
+    }
+
+    /// <summary>
+    /// Suggests where the sheet is in a small copy of a photo, before anything is uploaded. The copy is not stored.
+    /// </summary>
+    [HttpPost("page-corners")]
+    [EnableRateLimiting(RateLimitPolicies.Capture)]
+    public async Task<ActionResult<PageCornersDto>> FindPageCorners(IFormFile? file, CancellationToken ct)
+    {
+        if (file is null)
+        {
+            return BadRequest(ApiErrors.FileRequired);
+        }
+
+        if (file.Length > MaxPreviewBytes)
+        {
+            return BadRequest(ApiErrors.FileTooLarge(MaxPreviewBytes));
+        }
+
+        await using var stream = file.OpenReadStream();
+        var (isValid, error, _) = fileStorage.ValidateUpload("photo.jpg", file.ContentType, file.Length, stream);
+        if (!isValid)
+        {
+            return BadRequest(error);
+        }
+
+        stream.Position = 0;
+        try
+        {
+            return Ok(new PageCornersDto(await aiClient.FindPageCornersAsync(stream, ct)));
+        }
+        catch (HttpRequestException ex)
+        {
+            // Only a suggestion; the corners can be placed by hand.
+            logger.LogWarning(ex, "Looking for the corners of a page failed.");
+            return Ok(new PageCornersDto(null));
+        }
     }
 
     [HttpGet("{id:guid}")]

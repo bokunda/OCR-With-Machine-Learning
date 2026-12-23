@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient, ApiError } from '../../../api/client';
 import type { DocumentDetailDto } from '../../../types/api';
 import { UploadModal } from '../UploadModal';
+import * as photoTools from '../../../capture/photo';
 
 describe('UploadModal', () => {
   afterEach(() => {
@@ -33,6 +34,25 @@ describe('UploadModal', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByText("'bad.pdf' could not be read.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /upload 1 file$/i })).toBeInTheDocument();
+  });
+
+  it('takes a photo, straightens it and adds it to the files', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:preview');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(photoTools, 'loadPhoto').mockResolvedValue(document.createElement('canvas'));
+    vi.spyOn(photoTools, 'toPreview').mockResolvedValue(new Blob());
+    vi.spyOn(photoTools, 'straighten').mockResolvedValue(new Blob(['page']));
+    vi.spyOn(apiClient, 'findPageCorners').mockResolvedValue(null);
+    const upload = vi.spyOn(apiClient, 'uploadDocuments').mockResolvedValue([]);
+    render(<UploadModal open folderId="f1" folderName="F" onClose={vi.fn()} onUploaded={vi.fn()} />);
+
+    fireEvent.change(screen.getByTestId('camera-input'), { target: { files: [new File(['x'], 'IMG_1.HEIC')] } });
+    const crop = await screen.findByRole('button', { name: 'Crop and straighten' });
+    await waitFor(() => expect(crop).toBeEnabled());
+    fireEvent.click(crop);
+    fireEvent.click(await screen.findByRole('button', { name: /upload 1 file$/i }));
+    await waitFor(() => expect(upload).toHaveBeenCalled());
+    expect(upload.mock.lastCall?.[2][0].name).toMatch(/^Photo \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.jpg$/);
   });
 
   it('says where a file already is, and uploads it again only when asked', async () => {

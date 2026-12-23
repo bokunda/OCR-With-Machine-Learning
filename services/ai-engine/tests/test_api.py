@@ -271,3 +271,17 @@ def test_active_learning_samples_can_be_removed_by_source(client: TestClient):
     assert response.status_code == 200
     assert response.json()["active_learning_samples"] == 0
     assert client.delete("/v1/active-learning/samples").status_code == 422
+
+
+def test_page_corners_endpoint(client: TestClient):
+    photo = Image.new("RGB", (600, 800), (40, 40, 40))
+    photo.paste((240, 240, 240), (60, 80, 540, 720))
+    buffer = BytesIO()
+    photo.save(buffer, format="JPEG")
+    response = client.post("/v1/page-corners", files={"file": ("photo.jpg", buffer.getvalue(), "image/jpeg")})
+    assert response.status_code == 200
+    corners = response.json()["corners"]
+    assert corners[0] == pytest.approx([0.1, 0.1], abs=0.02)
+    assert corners[2] == pytest.approx([0.9, 0.9], abs=0.02)
+
+    assert client.post("/v1/page-corners", files={"file": ("a.pdf", _make_2_page_pdf())}).status_code == 400

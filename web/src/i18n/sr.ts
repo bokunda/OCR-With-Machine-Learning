@@ -220,6 +220,22 @@ export const sr: Messages = {
     },
   },
 
+  capture: {
+    take: 'Slikaj',
+    another: 'Slikaj još jednu stranu',
+    title: 'Označite stranu',
+    photo: 'Slika koju ste napravili',
+    hint: 'Prevucite uglove na uglove papira. Strana se zatim iseca i ispravlja.',
+    looking: 'Tražim stranu…',
+    crossed: 'Uglovi su ukršteni ili preblizu jedan drugom.',
+    corners: ['Gornji levi ugao', 'Gornji desni ugao', 'Donji desni ugao', 'Donji levi ugao'],
+    crop: 'Iseci i ispravi',
+    whole: 'Uzmi celu sliku',
+    fileName: 'Slika',
+    unreadable: 'Slika nije mogla da se otvori. Slikajte ponovo.',
+    failed: 'Slika nije ispravljena. Pokušajte ponovo ili uzmite celu sliku.',
+  },
+
   studio: {
     loadFailed: 'Dokument nije mogao da se učita.',
     someone: 'drugi korisnik',

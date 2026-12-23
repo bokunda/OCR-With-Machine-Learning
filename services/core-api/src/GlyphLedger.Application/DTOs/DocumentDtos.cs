@@ -103,6 +103,9 @@ public record DocumentDetailDto(
     IReadOnlyList<DocumentCodeDto> Codes,
     IReadOnlyList<CustomFieldValueDto> CustomFields);
 
+/// <summary>Four [x, y] corners as fractions of the photo, clockwise from the top left; null when none are clear.</summary>
+public record PageCornersDto(double[][]? Corners);
+
 /// <summary>Where the uploaded file already is.</summary>
 public record DuplicateDocumentDto(Guid DocumentId, string FileName, Guid FolderId, string FolderName);
 
