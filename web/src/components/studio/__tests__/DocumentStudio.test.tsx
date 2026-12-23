@@ -128,6 +128,7 @@ describe('Document Studio interactive components', () => {
     const onSaveField = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     render(
       <ExtractedFieldsPanel
+        customFields={[{ id: 'c1', name: 'Rent', type: 'Number', value: '1234.50', isCorrected: false }]}
         extractedFields={{ full_name: 'Jhon', id_number: '1', dates_found: ['2020-01-01'] }}
         correctedFields={['id_number']}
         disabled={false}

@@ -180,6 +180,24 @@ export const en = {
     rights: 'They can read, correct, upload and delete documents here.',
   },
 
+  folderFields: {
+    open: (count: number): string => (count === 0 ? 'Add your own fields' : `Your own fields (${count})`),
+    close: 'Close fields',
+    hint: 'Name a value once, and it is looked for in every document of this folder, also in those already read.',
+    lookedFor: (labels: string) => `looked for next to: ${labels}`,
+    name: 'Name',
+    namePlaceholder: 'Contract number',
+    type: 'Type',
+    types: { Text: 'Text', Number: 'Number', Date: 'Date' },
+    labels: 'What it is called on paper',
+    labelsPlaceholder: 'Contract no, Agreement number',
+    labelsHint: 'Separate several with commas. Left empty, the name itself is looked for.',
+    add: 'Add field',
+    confirmRemove: (name: string) => `Remove the field "${name}"? Values corrected by hand are no longer shown.`,
+    saveFailed: 'Failed to save the field.',
+    removeFailed: 'Failed to remove the field.',
+  },
+
   upload: {
     title: (folder: string) => `Upload to ${folder}`,
     drop: 'Drop files here, or click to choose',

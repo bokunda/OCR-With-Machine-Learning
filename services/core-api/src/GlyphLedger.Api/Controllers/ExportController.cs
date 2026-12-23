@@ -103,29 +103,36 @@ public sealed class ExportController(
             return BadRequest(ApiErrors.FolderExportFormat);
         }
 
-        var folderName = await Db.Folders
+        var folder = await Db.Folders
+            .AsNoTracking()
             .AccessibleTo(CurrentUserId)
-            .Where(f => f.Id == id)
-            .Select(f => f.Name)
-            .SingleOrDefaultAsync(ct);
-        if (folderName is null)
+            .Include(f => f.CustomFields)
+            .SingleOrDefaultAsync(f => f.Id == id, ct);
+        if (folder is null)
         {
             return NotFound(ApiErrors.FolderNotFound);
         }
 
-        // The table holds fields, not text, so pages and lines stay in the database.
-        var docs = await Db.Documents
-            .AsNoTracking()
-            .Where(d => d.FolderId == id)
-            .OrderBy(d => d.OriginalFileName)
-            .ToListAsync(ct);
-        var details = docs.Select(d => DocumentPipelineMapper.ToDetailDto(d, LockTracker)).ToList();
+        // Only the folder's own fields are looked up in the text; without them, pages and lines stay in the database.
+        var documents = Db.Documents.AsNoTracking().Where(d => d.FolderId == id);
+        if (folder.CustomFields.Count > 0)
+        {
+            documents = documents.Include(d => d.Pages).Include(d => d.Lines).AsSplitQuery();
+        }
 
-        var fileName = $"{SafeFileName(folderName, "folder")}.{normalizedFormat}";
+        var details = new List<DocumentDetailDto>();
+        await foreach (var doc in documents.OrderBy(d => d.OriginalFileName).ThenBy(d => d.Id).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            doc.Folder = folder;
+            // The text has done its part once the fields are read; a big folder would not fit in memory with it.
+            details.Add(DocumentPipelineMapper.ToDetailDto(doc, LockTracker) with { Pages = [] });
+        }
+
+        var fileName = $"{SafeFileName(folder.Name, "folder")}.{normalizedFormat}";
         return normalizedFormat == "csv"
             ? File(DocumentExporter.ToCsv(details), "text/csv; charset=utf-8", fileName)
             : File(
-                DocumentExporter.ToXlsx(folderName, details),
+                DocumentExporter.ToXlsx(folder.Name, details),
                 XlsxContentType,
                 fileName);
     }

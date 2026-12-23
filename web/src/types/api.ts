@@ -52,6 +52,25 @@ export interface FolderDto {
   createdAtUtc: string;
   isOwner: boolean;
   members: FolderMemberDto[];
+  customFields: CustomFieldDto[];
+}
+
+export type CustomFieldType = 'Text' | 'Number' | 'Date';
+
+/** A value the owner wants read from every document in the folder, and what it is called on paper. */
+export interface CustomFieldDto {
+  id: string;
+  name: string;
+  labels: string[];
+  type: CustomFieldType;
+}
+
+export interface CustomFieldValueDto {
+  id: string;
+  name: string;
+  type: CustomFieldType;
+  value: string | null;
+  isCorrected: boolean;
 }
 
 export interface FolderMemberDto {
@@ -166,6 +185,7 @@ export interface DocumentDetailDto {
   updatedAtUtc: string;
   pages: DocumentPageDto[];
   codes: DocumentCodeDto[];
+  customFields: CustomFieldValueDto[];
 }
 
 export interface UpdateLineItemDto {

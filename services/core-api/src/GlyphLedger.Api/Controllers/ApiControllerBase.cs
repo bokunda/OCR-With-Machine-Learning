@@ -35,7 +35,7 @@ public abstract class ApiControllerBase(GlyphLedgerDbContext db, IDocumentLockTr
 
     protected IQueryable<Document> FullDocuments() => db.Documents
         .AccessibleTo(CurrentUserId)
-        .Include(d => d.Folder)
+        .Include(d => d.Folder!.CustomFields)
         .Include(d => d.UploadedByUser)
         .Include(d => d.Pages)
         .Include(d => d.Lines)

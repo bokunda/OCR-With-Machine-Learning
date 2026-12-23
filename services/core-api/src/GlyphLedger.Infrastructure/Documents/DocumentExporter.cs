@@ -48,6 +48,17 @@ public static partial class DocumentExporter
             }
         }
 
+        if (detail.CustomFields.Count > 0)
+        {
+            sb.AppendLine("## Folder Fields");
+            foreach (var field in detail.CustomFields)
+            {
+                sb.AppendLine($"- **{field.Name}:** {field.Value}");
+            }
+
+            sb.AppendLine();
+        }
+
         if (detail.Codes.Count > 0)
         {
             sb.AppendLine("## Codes");
@@ -103,10 +114,17 @@ public static partial class DocumentExporter
         {
             for (var column = 0; column < row.Count; column++)
             {
-                sheet.Cell(rowNumber, column + 1).Value = row[column] switch
+                var cell = sheet.Cell(rowNumber, column + 1);
+                if (row[column] is DateTime)
+                {
+                    cell.Style.DateFormat.Format = "yyyy-mm-dd";
+                }
+
+                cell.Value = row[column] switch
                 {
                     DateTime date => date.Date,
                     double number => number,
+                    decimal number => number,
                     int number => number,
                     var other => TruncateForExcel(other as string ?? string.Empty)
                 };
@@ -118,7 +136,6 @@ public static partial class DocumentExporter
         sheet.Row(1).Style.Font.Bold = true;
         sheet.SheetView.FreezeRows(1);
         sheet.Column(Array.IndexOf(FixedColumns, "Confidence") + 1).Style.NumberFormat.Format = "0.0%";
-        sheet.Column(Array.IndexOf(FixedColumns, "Added") + 1).Style.DateFormat.Format = "yyyy-mm-dd";
         sheet.Columns().Width = 24;
         AddInvoicesSheet(workbook, documents);
         workbook.Properties.Title = folderName;
@@ -242,8 +259,9 @@ public static partial class DocumentExporter
     {
         var compact = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
         var lastSeparator = compact.LastIndexOfAny([',', '.']);
-        // Three digits after the only separator are thousands: "12.000".
-        var hasDecimals = lastSeparator >= 0 && compact.Length - lastSeparator - 1 != 3;
+        // Three digits after the last separator are thousands: "12.000". Nothing starts with zero thousand: "0.250".
+        var hasDecimals = lastSeparator >= 0
+            && (compact.Length - lastSeparator - 1 != 3 || compact[..lastSeparator] is "0" or "-0");
         var whole = (hasDecimals ? compact[..lastSeparator] : compact).Replace(",", string.Empty).Replace(".", string.Empty);
         return decimal.TryParse(
             hasDecimals ? $"{whole}.{compact[(lastSeparator + 1)..]}" : whole,
@@ -271,7 +289,12 @@ public static partial class DocumentExporter
             .Distinct()
             .ToList();
 
-        yield return [.. FixedColumns, .. fieldNames.Select(HumanizeFieldName)];
+        var customFields = documents.SelectMany(d => d.CustomFields).DistinctBy(f => f.Id).ToList();
+
+        yield return
+        [
+            .. FixedColumns, .. customFields.Select(f => f.Name), .. fieldNames.Select(HumanizeFieldName)
+        ];
         foreach (var doc in documents)
         {
             yield return
@@ -282,6 +305,7 @@ public static partial class DocumentExporter
                 doc.Confidence,
                 doc.PageCount,
                 doc.CreatedAtUtc,
+                .. customFields.Select(f => CustomValue(doc.CustomFields.FirstOrDefault(v => v.Id == f.Id))),
                 .. fieldNames.Select(name =>
                     doc.ExtractedFields.ValueKind == JsonValueKind.Object
                     && doc.ExtractedFields.TryGetProperty(name, out var value)
@@ -289,6 +313,18 @@ public static partial class DocumentExporter
                         : string.Empty)
             ];
         }
+    }
+
+    /// <summary>What a person typed may not be a number or a date; then it stays text.</summary>
+    private static object CustomValue(CustomFieldValueDto? field)
+    {
+        var text = field?.Value ?? string.Empty;
+        return field?.Type switch
+        {
+            CustomFieldType.Number when ParseAmount(text) is { } number => number,
+            CustomFieldType.Date when ParseDate(text) is { } date => date,
+            _ => text
+        };
     }
 
     private static string HumanizeFieldName(string name)

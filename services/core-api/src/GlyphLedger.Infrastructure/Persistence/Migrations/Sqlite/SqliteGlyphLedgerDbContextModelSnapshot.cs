@@ -17,6 +17,40 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("GlyphLedger.Domain.Entities.CustomField", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FolderId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Labels")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FolderId");
+
+                    b.ToTable("CustomFields");
+                });
+
             modelBuilder.Entity("GlyphLedger.Domain.Entities.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -360,6 +394,17 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
                     b.ToTable("Folders");
                 });
 
+            modelBuilder.Entity("GlyphLedger.Domain.Entities.CustomField", b =>
+                {
+                    b.HasOne("GlyphLedger.Domain.Entities.VirtualFolder", "Folder")
+                        .WithMany("CustomFields")
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Folder");
+                });
+
             modelBuilder.Entity("GlyphLedger.Domain.Entities.Document", b =>
                 {
                     b.HasOne("GlyphLedger.Domain.Entities.VirtualFolder", "Folder")
@@ -468,6 +513,8 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
 
             modelBuilder.Entity("GlyphLedger.Domain.Entities.VirtualFolder", b =>
                 {
+                    b.Navigation("CustomFields");
+
                     b.Navigation("Documents");
 
                     b.Navigation("Members");

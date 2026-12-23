@@ -3,6 +3,7 @@ using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
+using GlyphLedger.Infrastructure.Documents;
 using GlyphLedger.Infrastructure.Persistence;
 using GlyphLedger.Infrastructure.Storage;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,8 @@ public sealed partial class FoldersController(
     IDocumentLockTracker lockTracker,
     ILogger<FoldersController> logger) : ApiControllerBase(db, lockTracker)
 {
+    private const int MaxCustomFields = 20;
+
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<FolderDto>>> GetFolders(CancellationToken ct)
     {
@@ -38,10 +41,16 @@ public sealed partial class FoldersController(
                 f.Members
                     .OrderBy(m => m.User!.Username)
                     .Select(m => new FolderMemberDto(m.UserId, m.User!.Username))
-                    .ToList()))
+                    .ToList(),
+                Array.Empty<CustomFieldDto>()))
             .ToListAsync(ct);
+        var fields = (await Db.CustomFields
+            .AsNoTracking()
+            .Where(field => Db.Folders.AccessibleTo(userId).Any(f => f.Id == field.FolderId))
+            .OrderBy(field => field.CreatedAtUtc)
+            .ToListAsync(ct)).ToLookup(field => field.FolderId, ToDto);
 
-        return Ok(folders);
+        return Ok(folders.Select(f => f with { CustomFields = fields[f.Id].ToList() }).ToList());
     }
 
     [HttpPost]
@@ -100,7 +109,8 @@ public sealed partial class FoldersController(
             user.Username,
             folder.CreatedAtUtc,
             IsOwner: true,
-            Members: []);
+            Members: [],
+            CustomFields: []);
 
         return Created($"/api/folders/{folder.Id}", dto);
     }
@@ -199,6 +209,106 @@ public sealed partial class FoldersController(
         await Db.SaveChangesAsync(ct);
         return NoContent();
     }
+
+    /// <summary>Adds a value to look for in every document of the folder, also in those already read.</summary>
+    [HttpPost("{id:guid}/fields")]
+    public Task<ActionResult<CustomFieldDto>> AddField(Guid id, [FromBody] SaveCustomFieldRequest request, CancellationToken ct) =>
+        SaveFieldAsync(id, null, request, ct);
+
+    [HttpPut("{id:guid}/fields/{fieldId:guid}")]
+    public Task<ActionResult<CustomFieldDto>> UpdateField(
+        Guid id, Guid fieldId, [FromBody] SaveCustomFieldRequest request, CancellationToken ct) =>
+        SaveFieldAsync(id, fieldId, request, ct);
+
+    [HttpDelete("{id:guid}/fields/{fieldId:guid}")]
+    public async Task<IActionResult> DeleteField(Guid id, Guid fieldId, CancellationToken ct)
+    {
+        var (folder, problem) = await LoadOwnFolderWithFieldsAsync(id, ct);
+        if (folder is null)
+        {
+            return problem!;
+        }
+
+        var field = folder.CustomFields.SingleOrDefault(f => f.Id == fieldId);
+        if (field is null)
+        {
+            return NotFound(ApiErrors.CustomFieldNotFound);
+        }
+
+        Db.CustomFields.Remove(field);
+        await Db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    private async Task<ActionResult<CustomFieldDto>> SaveFieldAsync(
+        Guid id, Guid? fieldId, SaveCustomFieldRequest request, CancellationToken ct)
+    {
+        var (folder, problem) = await LoadOwnFolderWithFieldsAsync(id, ct);
+        if (folder is null)
+        {
+            return problem!;
+        }
+
+        var name = request.Name?.Trim() ?? string.Empty;
+        var labels = (request.Labels ?? [])
+            .Select(l => string.Join(' ', (l ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .Where(l => l.Length > 0)
+            .Distinct()
+            .ToList();
+        if (labels.Count == 0)
+        {
+            labels.Add(string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        }
+
+        if (name.Length is 0 or > 60 || !Enum.IsDefined(request.Type) || labels.Count > 10 ||
+            labels.Any(l => l.Length > 80 || !CustomFieldReader.FoldLabel(l).Any(char.IsLetterOrDigit)))
+        {
+            return BadRequest(ApiErrors.CustomFieldInvalid);
+        }
+
+        if (folder.CustomFields.Any(f => f.Id != fieldId && SearchNormalizer.Normalize(f.Name) == SearchNormalizer.Normalize(name)))
+        {
+            return Conflict(ApiErrors.CustomFieldExists);
+        }
+
+        var field = folder.CustomFields.SingleOrDefault(f => f.Id == fieldId);
+        if (fieldId is not null && field is null)
+        {
+            return NotFound(ApiErrors.CustomFieldNotFound);
+        }
+
+        if (field is null)
+        {
+            if (folder.CustomFields.Count >= MaxCustomFields)
+            {
+                return Conflict(ApiErrors.TooManyCustomFields(MaxCustomFields));
+            }
+
+            field = new CustomField { Id = Guid.NewGuid(), FolderId = id, CreatedAtUtc = DateTime.UtcNow };
+            Db.CustomFields.Add(field);
+        }
+
+        field.Name = name;
+        field.Labels = string.Join('\n', labels);
+        field.Type = request.Type;
+        await Db.SaveChangesAsync(ct);
+        return Ok(ToDto(field));
+    }
+
+    private async Task<(VirtualFolder? Folder, ObjectResult? Problem)> LoadOwnFolderWithFieldsAsync(Guid id, CancellationToken ct)
+    {
+        var userId = CurrentUserId;
+        var folder = await Db.Folders
+            .AccessibleTo(userId)
+            .Include(f => f.CustomFields)
+            .SingleOrDefaultAsync(f => f.Id == id, ct);
+        return folder is null ? (null, NotFound(ApiErrors.FolderNotFound))
+            : folder.CreatedByUserId != userId ? (null, OwnerOnly())
+            : (folder, null);
+    }
+
+    private static CustomFieldDto ToDto(CustomField field) =>
+        new(field.Id, field.Name, CustomFieldReader.SplitLabels(field.Labels).ToList(), field.Type);
 
     private ObjectResult OwnerOnly() =>
         StatusCode(StatusCodes.Status403Forbidden, ApiErrors.FolderOwnerOnly);

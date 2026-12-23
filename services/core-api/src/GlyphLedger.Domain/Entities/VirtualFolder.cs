@@ -10,5 +10,6 @@ public class VirtualFolder
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public ICollection<FolderMember> Members { get; set; } = new List<FolderMember>();
+    public ICollection<CustomField> CustomFields { get; set; } = new List<CustomField>();
     public ICollection<Document> Documents { get; set; } = new List<Document>();
 }

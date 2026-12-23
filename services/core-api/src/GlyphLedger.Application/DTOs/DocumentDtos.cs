@@ -47,6 +47,11 @@ public record DocumentCodeDto(
     IReadOnlyList<string> Problems,
     BoundingBoxDto Box);
 
+/// <summary>
+/// A field the folder's owner added. A number is written as 1234.50 and a date as 2026-02-03, unless a person typed it.
+/// </summary>
+public record CustomFieldValueDto(Guid Id, string Name, CustomFieldType Type, string? Value, bool IsCorrected);
+
 public record DocumentSummaryDto(
     Guid Id,
     Guid FolderId,
@@ -95,7 +100,8 @@ public record DocumentDetailDto(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     IReadOnlyList<DocumentPageDto> Pages,
-    IReadOnlyList<DocumentCodeDto> Codes);
+    IReadOnlyList<DocumentCodeDto> Codes,
+    IReadOnlyList<CustomFieldValueDto> CustomFields);
 
 /// <summary>Where the uploaded file already is.</summary>
 public record DuplicateDocumentDto(Guid DocumentId, string FileName, Guid FolderId, string FolderName);
@@ -104,7 +110,7 @@ public record UpdateLineItemDto(Guid Id, string Text);
 
 public record UpdateDocumentLinesRequest(IReadOnlyList<UpdateLineItemDto> Lines);
 
-/// <summary>New values by field name; null goes back to the extracted value.</summary>
+/// <summary>New values by field name, or "custom:{id}" for a folder's own field; null goes back to the extracted value.</summary>
 public record UpdateFieldsRequest(Dictionary<string, string?> Fields);
 
 public record ConfirmDocumentTypeRequest(DocumentCategory ConfirmedType);

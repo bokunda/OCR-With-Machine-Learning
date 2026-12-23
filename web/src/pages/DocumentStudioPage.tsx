@@ -390,7 +390,7 @@ export function DocumentStudioPage() {
   const tableCount = doc.pages.reduce((count, page) => count + page.tables.length, 0);
   const tabs: { key: typeof activeTab; label: string; detail: string }[] = [
     { key: 'lines', label: t.studio.tabs.lines, detail: String(activePage?.lines.length ?? 0) },
-    { key: 'fields', label: t.studio.tabs.fields, detail: String(Object.keys(doc.extractedFields ?? {}).length) },
+    { key: 'fields', label: t.studio.tabs.fields, detail: String(doc.customFields.length + Object.keys(doc.extractedFields ?? {}).length) },
     { key: 'type', label: t.studio.tabs.type, detail: categoryLabel(t, doc.confirmedType ?? doc.predictedType) },
     ...(tableCount > 0 ? [{ key: 'tables' as const, label: t.studio.tabs.tables, detail: String(tableCount) }] : []),
     ...(doc.codes.length > 0
@@ -581,6 +581,7 @@ export function DocumentStudioPage() {
             )}
             {activeTab === 'fields' && (
               <ExtractedFieldsPanel
+                customFields={doc.customFields}
                 extractedFields={doc.extractedFields}
                 correctedFields={doc.correctedFields}
                 disabled={isReadOnly}

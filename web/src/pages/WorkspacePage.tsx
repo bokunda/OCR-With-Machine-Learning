@@ -3,6 +3,7 @@ import { Loader2, Lock, Plus, Trash2, Upload } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient, buildProtectedImageUrl } from '../api/client';
 import { categoryLabel, Confidence } from '../components/common/CategoryBadge';
+import { FolderFields } from '../components/folders/FolderFields';
 import { FolderSharing } from '../components/folders/FolderSharing';
 import { UploadModal } from '../components/folders/UploadModal';
 import { useAuth } from '../context/AuthContext';
@@ -282,6 +283,11 @@ export function WorkspacePage() {
                   folder={selectedFolder}
                   onChanged={() => void loadFolders(selectedFolder.id)}
                   onDelete={() => void handleDeleteFolder(selectedFolder)}
+                />
+                <FolderFields
+                  key={`fields-${selectedFolder.id}`}
+                  folder={selectedFolder}
+                  onChanged={() => void loadFolders(selectedFolder.id)}
                 />
               </div>
               <div className="flex flex-wrap items-center gap-3">

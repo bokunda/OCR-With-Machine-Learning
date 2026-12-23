@@ -143,6 +143,7 @@ public static class DocumentPipelineMapper
             static () => new ExplainabilityDto([], []));
 
         var (extractedFields, correctedFields) = ApplyFieldCorrections(doc);
+        var pages = ToPageDtos(doc);
 
         return new DocumentDetailDto(
             Id: doc.Id,
@@ -172,8 +173,9 @@ public static class DocumentPipelineMapper
             UploadedByUsername: doc.UploadedByUser?.Username ?? string.Empty,
             CreatedAtUtc: doc.CreatedAtUtc,
             UpdatedAtUtc: doc.UpdatedAtUtc,
-            Pages: ToPageDtos(doc),
-            Codes: ReadCodes(doc));
+            Pages: pages,
+            Codes: ReadCodes(doc),
+            CustomFields: CustomFieldReader.Read(doc.Folder, pages, ReadFieldCorrections(doc)));
     }
 
     public static List<DocumentPageDto> ToPageDtos(Document doc)

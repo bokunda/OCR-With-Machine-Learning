@@ -181,6 +181,24 @@ export const sr: Messages = {
     rights: 'Mogu da čitaju, ispravljaju, dodaju i brišu dokumente u ovom folderu.',
   },
 
+  folderFields: {
+    open: (count) => (count === 0 ? 'Dodaj svoja polja' : `Vaša polja (${count})`),
+    close: 'Zatvori polja',
+    hint: 'Imenujte podatak jednom, pa se traži u svakom dokumentu ovog foldera, i u već pročitanim.',
+    lookedFor: (labels) => `traži se pored: ${labels}`,
+    name: 'Naziv',
+    namePlaceholder: 'Broj ugovora',
+    type: 'Vrsta',
+    types: { Text: 'Tekst', Number: 'Broj', Date: 'Datum' },
+    labels: 'Kako piše na papiru',
+    labelsPlaceholder: 'Ugovor br, Broj ugovora',
+    labelsHint: 'Više oznaka odvojite zarezom. Ako ostane prazno, traži se sam naziv.',
+    add: 'Dodaj polje',
+    confirmRemove: (name) => `Ukloniti polje „${name}“? Ručno ispravljene vrednosti se više neće videti.`,
+    saveFailed: 'Polje nije sačuvano.',
+    removeFailed: 'Polje nije uklonjeno.',
+  },
+
   upload: {
     title: (folder) => `Dodavanje u ${folder}`,
     drop: 'Prevucite fajlove ovde ili kliknite da ih izaberete',
@@ -485,6 +503,11 @@ export const sr: Messages = {
     folder_name_needs_letter: 'Naziv foldera mora sadržati bar jedno slovo ili cifru.',
     folder_exists: 'Već imate folder sa ovim nazivom.',
     folder_owner_only: 'To može samo vlasnik foldera.',
+    custom_field_not_found: 'Ovo polje više ne postoji.',
+    custom_field_invalid:
+      'Polju treba naziv do 60 znakova, vrsta i najviše 10 oznaka do 80 znakova, sa bar jednim slovom ili cifrom.',
+    custom_field_exists: 'Ovaj folder već ima polje sa tim nazivom.',
+    too_many_custom_fields: ({ max }) => `Folder može imati najviše ${max} polja.`,
     member_not_found: 'Ne postoji nalog sa tim korisničkim imenom ili email adresom.',
     folder_in_use: ({ file }) => `Drugi korisnik trenutno uređuje „${file}“ u ovom folderu.`,
     member_exists: ({ username }) => `${username} već ima pristup ovom folderu.`,

@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useT, type Messages } from '../../i18n';
+import type { CustomFieldValueDto } from '../../types/api';
 
 interface ExtractedFieldsPanelProps {
+  /** The folder's own fields, shown first. */
+  customFields: CustomFieldValueDto[];
   extractedFields: Record<string, unknown>;
   correctedFields: string[];
   disabled: boolean;
@@ -28,6 +31,13 @@ function readable(t: Messages, name: string, value: unknown): unknown {
     return new Date(`${value}T12:00:00`).toLocaleDateString(t.locale);
   }
   return value;
+}
+
+function readableCustom(t: Messages, { type, value }: CustomFieldValueDto): unknown {
+  if (value && type === 'Number' && /^-?\d+\.\d+$/.test(value)) {
+    return Number(value).toLocaleString(t.locale, { minimumFractionDigits: value.split('.')[1].length });
+  }
+  return type === 'Date' ? readable(t, '_date', value) : value;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -77,6 +87,7 @@ function FieldValue({ value }: { value: unknown }) {
 }
 
 export function ExtractedFieldsPanel({
+  customFields,
   extractedFields,
   correctedFields,
   disabled,
@@ -85,7 +96,22 @@ export function ExtractedFieldsPanel({
   const t = useT();
   const [editing, setEditing] = useState<{ name: string; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const entries = Object.entries(extractedFields ?? {});
+  const entries = [
+    ...customFields.map((field) => ({
+      key: `custom:${field.id}`,
+      label: field.name,
+      value: field.value as unknown,
+      shown: readableCustom(t, field),
+      isCorrected: field.isCorrected,
+    })),
+    ...Object.entries(extractedFields ?? {}).map(([key, value]) => ({
+      key,
+      label: formatFieldLabel(t, key),
+      value,
+      shown: readable(t, key, value),
+      isCorrected: correctedFields.includes(key),
+    })),
+  ];
 
   const save = async (name: string, value: string | null) => {
     setSaving(true);
@@ -101,11 +127,9 @@ export function ExtractedFieldsPanel({
 
   return (
     <dl>
-      {entries.map(([key, value]) => {
-        const label = formatFieldLabel(t, key);
+      {entries.map(({ key, label, value, shown, isCorrected }) => {
         // Lists and groups follow the text; only single values can be corrected here.
         const isEditable = value === null || typeof value === 'string';
-        const isCorrected = correctedFields.includes(key);
         return (
           <div
             key={key}
@@ -142,7 +166,7 @@ export function ExtractedFieldsPanel({
               ) : (
                 <div className="flex items-baseline justify-between gap-4">
                   <div className="min-w-0">
-                    <FieldValue value={readable(t, key, value)} />
+                    <FieldValue value={shown} />
                     {isCorrected && (
                       <p className="text-sm text-soft">
                         {t.fields.corrected}{' '}

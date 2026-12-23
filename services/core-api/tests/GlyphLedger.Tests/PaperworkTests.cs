@@ -95,6 +95,129 @@ public partial class DocumentsAndLockingTests
         Assert.True(Cell("VAT").IsEmpty());
     }
 
+    private static DocumentPageDto PageOf(params (string Text, double X, double Y)[] lines) => new(
+        1, 1000, 1400, "", [],
+        lines.Select((l, i) => new OcrLineItemDto(
+            Guid.NewGuid(), 1, i, l.Text, l.Text, false, 1, l.X, l.Y, l.X + 0.012 * l.Text.Length, l.Y + 0.02)).ToList(),
+        []);
+
+    private static string? ReadCustom(DocumentPageDto page, CustomFieldType type, params string[] labels)
+    {
+        var folder = new VirtualFolder
+        {
+            CustomFields = [new CustomField { Id = Guid.NewGuid(), Name = "x", Labels = string.Join('\n', labels), Type = type }]
+        };
+        return Assert.Single(CustomFieldReader.Read(folder, [page], new Dictionary<string, string>())).Value;
+    }
+
+    [Theory]
+    [InlineData("Broj ugovora: 12/2026", "broj ugovora", CustomFieldType.Text, "12/2026")]
+    [InlineData("БРОЈ УГОВОРА: 12/2026", "Broj ugovora:", CustomFieldType.Text, "12/2026")]
+    [InlineData("Đorđe Šćepanović", "djordje", CustomFieldType.Text, "Šćepanović")]
+    [InlineData("Brojevi: 5", "Broj", CustomFieldType.Number, null)]
+    [InlineData("Zakupnina (mesečno) 1.250,50 EUR", "zakupnina", CustomFieldType.Number, "1250.50")]
+    [InlineData("Popust: -30", "Popust", CustomFieldType.Number, "-30")]
+    [InlineData("Težina: 0,250 kg", "tezina", CustomFieldType.Number, "0.250")]
+    [InlineData("Ugovor broj 12/2026", "Ugovor broj", CustomFieldType.Number, null)]
+    [InlineData("Rok: 05.03.2026", "Rok", CustomFieldType.Number, null)]
+    [InlineData("Rok: do 5. 3. 2026. godine", "Rok", CustomFieldType.Date, "2026-03-05")]
+    [InlineData("Zaključen dana 12. marta 2026. godine", "zakljucen", CustomFieldType.Date, "2026-03-12")]
+    [InlineData("Закључен 31. фебруара 2026", "zakljucen", CustomFieldType.Date, null)]
+    [InlineData("Broj ugovora: ____", "Broj ugovora", CustomFieldType.Text, null)]
+    public void CustomField_InTheLabelsLine(string text, string label, CustomFieldType type, string? expected) =>
+        Assert.Equal(expected, ReadCustom(PageOf((text, 0.1, 0.1)), type, label));
+
+    [Fact]
+    public void CustomField_BesideOrBelowItsLabel()
+    {
+        var beside = PageOf(("Broj ugovora", 0.1, 0.1), ("77-A", 0.6, 0.102), ("Zakupac", 0.1, 0.13));
+        Assert.Equal("77-A", ReadCustom(beside, CustomFieldType.Text, "broj ugovora"));
+        var below = PageOf(("Broj ugovora", 0.1, 0.1), ("Datum:", 0.6, 0.1), ("77-A", 0.1, 0.13), ("1.2.2026", 0.6, 0.13));
+        Assert.Equal("77-A", ReadCustom(below, CustomFieldType.Text, "broj ugovora"));
+        Assert.Equal("2026-02-01", ReadCustom(below, CustomFieldType.Date, "datum"));
+
+        // In a table's heading, the next column's heading is not the value.
+        var table = PageOf(("Artikal", 0.1, 0.1), ("Cena", 0.5, 0.1), ("Papir", 0.1, 0.13), ("5,00", 0.5, 0.13));
+        table = table with { Tables = [new DocumentTableDto(new BoundingBoxDto(0, 0, 1, 1), [[[0], [1]], [[2], [3]]])] };
+        Assert.Equal("Papir", ReadCustom(table, CustomFieldType.Text, "artikal"));
+
+        // A label with a colon is a better place than the same words inside a sentence.
+        var sentence = PageOf(("Uz broj ugovora ide i aneks", 0.1, 0.1), ("Broj ugovora: 77-A", 0.1, 0.3));
+        Assert.Equal("77-A", ReadCustom(sentence, CustomFieldType.Text, "nema ovoga", "broj ugovora"));
+    }
+
+    [Fact]
+    public async Task CustomFields_WorkOnOldDocuments_CanBeCorrected_AndExported()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("fields", "fields@glyphledger.local");
+        var folder = await harness.CreateFolderAsync("Contracts");
+        var doc = await UploadReadingAsync(harness, folder.Id, ("Zakupnina: 1.250,50", 0.99), ("Važi do: 5.3.2026.", 0.99));
+
+        async Task<CustomFieldDto> AddAsync(string name, string type, params string[] labels)
+        {
+            var added = await harness.Client.PostAsJsonAsync($"/api/folders/{folder.Id}/fields", new { name, labels, type });
+            added.EnsureSuccessStatusCode();
+            return (await added.Content.ReadFromJsonAsync<CustomFieldDto>(JsonOptions))!;
+        }
+
+        var rent = await AddAsync("Rent", "Number", "zakupnina");
+        await AddAsync("Važi do", "Date");
+        var duplicate = await harness.Client.PostAsJsonAsync(
+            $"/api/folders/{folder.Id}/fields", new { name = "vazi do", type = "Text" });
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, duplicate.StatusCode);
+        var invalid = await harness.Client.PostAsJsonAsync(
+            $"/api/folders/{folder.Id}/fields", new { name = "Bad", labels = new[] { "::" }, type = "Text" });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var seen = (await harness.Client.GetFromJsonAsync<DocumentDetailDto>($"/api/documents/{doc.Id}", JsonOptions))!;
+        Assert.Equal(["1250.50", "2026-03-05"], seen.CustomFields.Select(f => f.Value));
+
+        await harness.Client.PostAsync($"/api/documents/{doc.Id}/lock", null);
+        var corrected = await harness.Client.PutAsJsonAsync(
+            $"/api/documents/{doc.Id}/fields",
+            new { fields = new Dictionary<string, string?> { [$"custom:{rent.Id}"] = "1.300,00" } });
+        corrected.EnsureSuccessStatusCode();
+        var unknown = await harness.Client.PutAsJsonAsync(
+            $"/api/documents/{doc.Id}/fields",
+            new { fields = new Dictionary<string, string?> { [$"custom:{Guid.NewGuid()}"] = "1" } });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, unknown.StatusCode);
+
+        var bytes = await harness.Client.GetByteArrayAsync($"/api/folders/{folder.Id}/export?format=xlsx");
+        using var workbook = new XLWorkbook(new MemoryStream(bytes));
+        var sheet = workbook.Worksheet("Documents");
+        Assert.Equal("Rent", sheet.Cell(1, 7).GetString());
+        Assert.Equal(1300d, sheet.Cell(2, 7).GetDouble());
+        Assert.Equal(new DateTime(2026, 3, 5), sheet.Cell(2, 8).GetDateTime());
+
+        var folders = (await harness.Client.GetFromJsonAsync<List<FolderDto>>("/api/folders", JsonOptions))!;
+        Assert.Equal(["Rent", "Važi do"], folders.Single(f => f.Id == folder.Id).CustomFields.Select(f => f.Name));
+        var removed = await harness.Client.DeleteAsync($"/api/folders/{folder.Id}/fields/{rent.Id}");
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, removed.StatusCode);
+    }
+
+    [Fact]
+    public async Task CustomFields_AreSeenByMembers_ButChangedOnlyByTheOwner()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        var member = await harness.RegisterAndAuthenticateAsync("fieldmember", "fieldmember@glyphledger.local");
+        await harness.RegisterAndAuthenticateAsync("fieldowner", "fieldowner@glyphledger.local");
+        var folder = await harness.CreateFolderAsync("Shared fields");
+        var fields = $"/api/folders/{folder.Id}/fields";
+        var added = await harness.Client.PostAsJsonAsync(fields, new { name = "Rok", type = "Date" });
+        var field = (await added.Content.ReadFromJsonAsync<CustomFieldDto>(JsonOptions))!;
+        (await harness.Client.PostAsJsonAsync(
+            $"/api/folders/{folder.Id}/members", new { usernameOrEmail = "fieldmember" })).EnsureSuccessStatusCode();
+
+        await harness.RegisterAndAuthenticateAsync("fieldstranger", "fieldstranger@glyphledger.local");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await harness.Client.DeleteAsync($"{fields}/{field.Id}")).StatusCode);
+
+        harness.Client.DefaultRequestHeaders.Authorization = new("Bearer", member.AccessToken);
+        var folders = (await harness.Client.GetFromJsonAsync<List<FolderDto>>("/api/folders", JsonOptions))!;
+        Assert.Equal("Rok", Assert.Single(folders.Single(f => f.Id == folder.Id).CustomFields).Name);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await harness.Client.DeleteAsync($"{fields}/{field.Id}")).StatusCode);
+    }
+
     [Fact]
     public async Task Tables_FollowCorrections_AndExportAsRealNumbers()
     {

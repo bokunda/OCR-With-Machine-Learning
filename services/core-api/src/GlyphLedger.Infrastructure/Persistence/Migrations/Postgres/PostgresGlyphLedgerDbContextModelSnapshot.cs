@@ -22,6 +22,40 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Postgres
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("GlyphLedger.Domain.Entities.CustomField", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FolderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Labels")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FolderId");
+
+                    b.ToTable("CustomFields");
+                });
+
             modelBuilder.Entity("GlyphLedger.Domain.Entities.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -365,6 +399,17 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("Folders");
                 });
 
+            modelBuilder.Entity("GlyphLedger.Domain.Entities.CustomField", b =>
+                {
+                    b.HasOne("GlyphLedger.Domain.Entities.VirtualFolder", "Folder")
+                        .WithMany("CustomFields")
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Folder");
+                });
+
             modelBuilder.Entity("GlyphLedger.Domain.Entities.Document", b =>
                 {
                     b.HasOne("GlyphLedger.Domain.Entities.VirtualFolder", "Folder")
@@ -473,6 +518,8 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Postgres
 
             modelBuilder.Entity("GlyphLedger.Domain.Entities.VirtualFolder", b =>
                 {
+                    b.Navigation("CustomFields");
+
                     b.Navigation("Documents");
 
                     b.Navigation("Members");

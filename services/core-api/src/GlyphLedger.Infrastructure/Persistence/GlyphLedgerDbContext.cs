@@ -11,6 +11,7 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<VirtualFolder> Folders => Set<VirtualFolder>();
     public DbSet<FolderMember> FolderMembers => Set<FolderMember>();
+    public DbSet<CustomField> CustomFields => Set<CustomField>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentPage> DocumentPages => Set<DocumentPage>();
     public DbSet<OcrLine> OcrLines => Set<OcrLine>();
@@ -100,6 +101,19 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
             entity.HasOne(e => e.User)
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CustomField>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(60);
+            entity.Property(e => e.Labels).IsRequired().HasMaxLength(1000);
+            entity.Property(e => e.Type).HasConversion<string>().HasMaxLength(20);
+            entity.HasIndex(e => e.FolderId);
+            entity.HasOne(e => e.Folder)
+                .WithMany(f => f.CustomFields)
+                .HasForeignKey(e => e.FolderId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

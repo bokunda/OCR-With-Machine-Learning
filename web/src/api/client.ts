@@ -3,6 +3,7 @@ import type {
   ConfirmedDocumentCategory,
   ConfirmTypeResponse,
   DocumentDetailDto,
+  CustomFieldDto,
   DocumentExportFormat,
   DocumentSummaryDto,
   DuplicateDocumentDto,
@@ -457,6 +458,21 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ usernameOrEmail }),
     });
+  },
+
+  /** Changes the field with the given id, or adds a new one when it is null. */
+  saveCustomField(folderId: string, id: string | null, field: Omit<CustomFieldDto, 'id'>): Promise<CustomFieldDto> {
+    return requestJson<CustomFieldDto>(
+      `/api/folders/${encodeURIComponent(folderId)}/fields${id ? `/${encodeURIComponent(id)}` : ''}`,
+      { method: id ? 'PUT' : 'POST', body: JSON.stringify(field) },
+    );
+  },
+
+  deleteCustomField(folderId: string, id: string): Promise<void> {
+    return requestJson<void>(
+      `/api/folders/${encodeURIComponent(folderId)}/fields/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    );
   },
 
   removeFolderMember(folderId: string, userId: string): Promise<void> {

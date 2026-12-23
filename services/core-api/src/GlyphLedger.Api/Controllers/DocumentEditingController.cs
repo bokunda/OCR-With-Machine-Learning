@@ -81,7 +81,7 @@ public sealed class DocumentEditingController(
         var corrections = DocumentPipelineMapper.ReadFieldCorrections(doc);
         foreach (var (name, value) in request.Fields)
         {
-            if (!DocumentPipelineMapper.IsEditableField(doc, name))
+            if (!DocumentPipelineMapper.IsEditableField(doc, name) && !CustomFieldReader.IsFieldOf(doc.Folder, name))
             {
                 return BadRequest(ApiErrors.FieldNotEditable(name));
             }

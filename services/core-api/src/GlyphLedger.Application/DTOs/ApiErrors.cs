@@ -48,6 +48,17 @@ public static class ApiErrors
     public static readonly ApiError MemberNotFound =
         new("member_not_found", "No account has that username or email.");
 
+    public static readonly ApiError CustomFieldNotFound =
+        new("custom_field_not_found", "This field no longer exists.");
+    public static readonly ApiError CustomFieldInvalid = new(
+        "custom_field_invalid",
+        "A field needs a name of 1-60 characters, a type, and up to 10 labels of at most 80 characters with a letter or digit.");
+    public static readonly ApiError CustomFieldExists =
+        new("custom_field_exists", "This folder already has a field with this name.");
+
+    public static ApiError TooManyCustomFields(int max) => new(
+        "too_many_custom_fields", $"A folder can have at most {max} fields.", Of(("max", max)));
+
     public static ApiError FolderInUse(string fileName) => new(
         "folder_in_use",
         $"'{fileName}' in this folder is currently locked by another user.",
