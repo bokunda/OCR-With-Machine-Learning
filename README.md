@@ -91,7 +91,7 @@ flowchart LR
     Nginx["Nginx 1.27 Reverse Proxy (:8080)"]
     CoreApi[".NET 10 Core API + SignalR Hub (:8080)"]
     Postgres[("PostgreSQL 16 / SQLite")]
-    Storage[("UUID File Storage Volume")]
+    Storage[("UUID File Storage<br/>(Volume or S3 Bucket)")]
     AiEngine["Python 3.14 FastAPI AI Engine (:8000)"]
     Models[("Versioned Joblib Models + Active Learning JSONL")]
 

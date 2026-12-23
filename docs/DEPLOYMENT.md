@@ -25,7 +25,7 @@ flowchart LR
 | Service | Role | Internal port | Persistent volume |
 | --- | --- | --- | --- |
 | `web` | Serves the React app, proxies `/api` and `/hubs` (WebSockets) | 80 | none |
-| `core-api` | Accounts, folders, documents, edit locks, exports | 8080 | `docstorage`: uploaded files and page images |
+| `core-api` | Accounts, folders, documents, edit locks, exports | 8080 | `docstorage`: uploaded files and page images, unless they go to [object storage](#object-storage) |
 | `ai-engine` | OCR, face detection, classification, retraining | 8000 | `aimodels`: trained models and confirmed samples |
 | `postgres` | Users, folders, documents, recognized text | 5432 | `pgdata` |
 | `caddy` | HTTPS certificates and reverse proxy (production only) | 80, 443 | `caddydata`: certificates |
@@ -104,9 +104,11 @@ Set in `.env`:
 | `POSTGRES_DB`, `POSTGRES_USER` | `glyphledger` | Database name and user |
 | `DEMO_SEED_ENABLED` | `true` | Production overlay only: creates the demo account and samples when there are no users yet |
 | `DEMO_RESET_HOURS` | `24` | Production overlay only: how often the demo account goes back to its starting state. `0` turns it off |
+| `STORAGE_PROVIDER` | `Local` | `S3` keeps uploaded files in a bucket, see [Object storage](#object-storage) |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | none | All required when `STORAGE_PROVIDER` is `S3` |
 | `WEB_PORT` | `8080` | Local only: published port |
 
-Compose passes these on to the containers. Outside Compose, set the `core-api` variables directly: `Database__Provider=Postgres`, `Database__ConnectionString`, `AiEngine__BaseUrl`, `Jwt__SigningKey`, `Storage__RootPath`, `DemoSeed__Enabled`, `DemoSeed__ResetHours`.
+Compose passes these on to the containers. Outside Compose, set the `core-api` variables directly: `Database__Provider=Postgres`, `Database__ConnectionString`, `AiEngine__BaseUrl`, `Jwt__SigningKey`, `Storage__RootPath`, `Storage__Provider`, `Storage__S3__Endpoint` (and `Region`, `Bucket`, `AccessKey`, `SecretKey`), `DemoSeed__Enabled`, `DemoSeed__ResetHours`.
 
 Request limits can be changed on `core-api` with `RateLimits__<name>`:
 
@@ -119,6 +121,26 @@ Request limits can be changed on `core-api` with `RateLimits__<name>`:
 | `Sharing` | 20 in 10 minutes | account |
 
 The address limits count by the address that connects to nginx, and ignore any `X-Forwarded-For` a visitor sends. The production overlay sets `VISITOR_ADDRESS` on `web` so that nginx uses the header Caddy writes instead. Behind another proxy, set it to `$http_x_forwarded_for` as well, and make sure that proxy overwrites the header and is the only way to reach nginx; without it, all visitors share one limit.
+
+### Object storage
+
+Uploaded files and page images can live in a bucket on any S3-compatible service instead of the server's disk. For Hetzner Object Storage:
+
+1. In the Hetzner Console, create a **private** bucket and S3 credentials for it.
+2. Add to `.env`:
+
+   ```bash
+   STORAGE_PROVIDER=S3
+   S3_ENDPOINT=https://fsn1.your-objectstorage.com
+   S3_REGION=fsn1
+   S3_BUCKET=<bucket name>
+   S3_ACCESS_KEY=<access key>
+   S3_SECRET_KEY=<secret key>
+   ```
+
+3. Run `docker compose up -d --wait`.
+
+The first start moves the files of existing documents from the `docstorage` volume to the bucket and then deletes them from the volume. Back up first: switching back to `Local` does not bring them back. Visitors never reach the bucket; `core-api` checks access and passes the files on.
 
 ## Operations
 
@@ -140,7 +162,7 @@ docker compose exec -T ai-engine tar -C /app/data -czf - models > backup/models.
 docker compose start web
 ```
 
-Copy `backup/` and `.env` off the server.
+Copy `backup/` and `.env` off the server. With object storage, `storage.tgz` holds no documents: copy the bucket as well, for example with `rclone`.
 
 **Restore** into a running stack. This replaces the current database contents:
 

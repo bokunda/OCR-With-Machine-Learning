@@ -4,12 +4,6 @@ using Microsoft.Extensions.Options;
 
 namespace GlyphLedger.Infrastructure.Storage;
 
-public sealed class StorageOptions
-{
-    public const string SectionName = "Storage";
-    public string RootPath { get; set; } = "storage";
-}
-
 /// <summary>
 /// Stores document originals and rendered page images on local disk outside webroot.
 /// </summary>
@@ -31,6 +25,8 @@ public sealed class LocalFileStorageService : IFileStorageService
             : _rootPath + Path.DirectorySeparatorChar;
     }
 
+    public bool HasFiles => Directory.Exists(_rootPath) && Directory.EnumerateFileSystemEntries(_rootPath).Any();
+
     public (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
         string fileName,
         string? contentType,
@@ -44,8 +40,7 @@ public sealed class LocalFileStorageService : IFileStorageService
         Stream content,
         CancellationToken ct)
     {
-        var normalizedExt = NormalizeExtension(extension);
-        var relativePath = $"{documentId:D}/original{normalizedExt}";
+        var relativePath = StoragePaths.Original(documentId, extension);
         var fullPath = ResolveSafePath(relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
@@ -72,7 +67,7 @@ public sealed class LocalFileStorageService : IFileStorageService
         byte[] pngBytes,
         CancellationToken ct)
     {
-        var relativePath = $"{documentId:D}/page_{pageNumber}.png";
+        var relativePath = StoragePaths.RenderedPage(documentId, pageNumber);
         var fullPath = ResolveSafePath(relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
@@ -153,26 +148,5 @@ public sealed class LocalFileStorageService : IFileStorageService
         }
 
         return fullPath;
-    }
-
-    private static string NormalizeExtension(string extension)
-    {
-        var clean = (extension ?? string.Empty).Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(clean))
-        {
-            return string.Empty;
-        }
-
-        if (!clean.StartsWith('.'))
-        {
-            clean = "." + clean;
-        }
-
-        if (clean.Any(c => c != '.' && !char.IsAsciiLetterOrDigit(c)))
-        {
-            throw new ArgumentException($"Invalid file extension '{extension}'.", nameof(extension));
-        }
-
-        return clean;
     }
 }
