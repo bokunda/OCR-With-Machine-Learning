@@ -14,6 +14,7 @@ import type {
   ActiveLearningResultDto,
   ConfirmedDocumentCategory,
   DocumentDetailDto,
+  DocumentExportFormat,
   LanguageHint,
 } from '../types/api';
 import { isBeingRead, READING_POLL_MS } from './documentStatus';
@@ -341,7 +342,7 @@ export function DocumentStudioPage() {
     }
   };
 
-  const handleExport = async (format: 'json' | 'md' | 'txt') => {
+  const handleExport = async (format: DocumentExportFormat) => {
     if (!doc) return;
     setExportMenuOpen(false);
     setError(null);
@@ -477,6 +478,7 @@ export function DocumentStudioPage() {
               <div className="absolute right-0 z-20 -mt-0.5 w-44 border-2 border-ink bg-sheet">
                 {(
                   [
+                    ['pdf', 'Searchable PDF'],
                     ['txt', 'Plain text'],
                     ['md', 'Markdown'],
                     ['json', 'JSON'],

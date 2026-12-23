@@ -40,7 +40,10 @@ export function AppLayout() {
           </NavLink>
         </nav>
         <div className="ml-auto flex items-baseline gap-4">
-          <span className="hidden text-soft sm:inline">{displayName}</span>
+          <Link to="/account" className="link text-soft">
+            <span className="hidden sm:inline">{displayName}</span>
+            <span className="sm:hidden">Account</span>
+          </Link>
           <button type="button" onClick={() => void handleLogout()} className="link">
             Sign out
           </button>

@@ -1,7 +1,8 @@
 import { useRef, useState, type DragEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Loader2, X } from 'lucide-react';
 import { apiClient, ApiError } from '../../api/client';
-import type { DocumentDetailDto, LanguageHint } from '../../types/api';
+import type { DocumentDetailDto, DuplicateDocumentDto, LanguageHint } from '../../types/api';
 
 interface UploadModalProps {
   open: boolean;
@@ -28,6 +29,7 @@ export function UploadModal({
 }: UploadModalProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [languageHint, setLanguageHint] = useState<LanguageHint>('auto');
+  const [duplicates, setDuplicates] = useState<Array<{ file: File; existing: DuplicateDocumentDto }>>([]);
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +41,7 @@ export function UploadModal({
 
   const handleClose = () => {
     setFiles([]);
+    setDuplicates([]);
     setError(null);
     onClose();
   };
@@ -56,23 +59,27 @@ export function UploadModal({
     appendFiles(e.dataTransfer.files);
   };
 
-  const handleSubmit = async () => {
-    if (files.length === 0) {
-      setError('Select at least one image or PDF file to upload.');
-      return;
-    }
-
+  const upload = async (selected: File[], allowDuplicate: boolean) => {
     setError(null);
+    // Files that wait for a decision or a retry stay in the window until this upload is about them.
+    const waitingFiles = files.filter((file) => !selected.includes(file));
+    const waitingDuplicates = duplicates.filter(({ file }) => !selected.includes(file));
+    setDuplicates(waitingDuplicates);
     const created: DocumentDetailDto[] = [];
     const failed: File[] = [];
     const messages: string[] = [];
+    const alreadyThere: typeof duplicates = [];
 
     // One request per file: a bad file cannot sink the others, and progress is visible.
-    for (const [index, file] of files.entries()) {
-      setProgress({ current: index + 1, total: files.length });
+    for (const [index, file] of selected.entries()) {
+      setProgress({ current: index + 1, total: selected.length });
       try {
-        created.push(...(await apiClient.uploadDocuments(folderId, languageHint, [file])));
+        created.push(...(await apiClient.uploadDocuments(folderId, languageHint, [file], allowDuplicate)));
       } catch (err) {
+        if (err instanceof ApiError && err.duplicate) {
+          alreadyThere.push({ file, existing: err.duplicate });
+          continue;
+        }
         failed.push(file);
         const reason =
           err instanceof ApiError ? err.message : 'Upload failed. Check your connection and retry.';
@@ -82,11 +89,14 @@ export function UploadModal({
     setProgress(null);
 
     if (created.length > 0) {
-      onUploaded(created, failed.length > 0);
+      onUploaded(created, failed.length > 0 || alreadyThere.length > 0);
     }
-    if (failed.length > 0) {
-      setFiles(failed);
-      setError(messages.join('\n'));
+    const remainingFiles = [...waitingFiles, ...failed];
+    const remainingDuplicates = [...waitingDuplicates, ...alreadyThere];
+    if (remainingFiles.length > 0 || remainingDuplicates.length > 0) {
+      setFiles(remainingFiles);
+      setDuplicates(remainingDuplicates);
+      setError(messages.join('\n') || null);
     } else {
       handleClose();
     }
@@ -170,6 +180,38 @@ export function UploadModal({
           </ul>
         )}
 
+        {duplicates.length > 0 && (
+          <div role="alert" className="notice mt-4 bg-paper">
+            <p className="font-bold">
+              {duplicates.length === 1 ? 'This file is already here:' : 'These files are already here:'}
+            </p>
+            <ul>
+              {duplicates.map(({ file, existing }, idx) => (
+                <li key={`${file.name}-${idx}`} className="break-words">
+                  {file.name}, in {existing.folderName}
+                  {existing.fileName !== file.name && ` as ${existing.fileName}`}.{' '}
+                  <Link to={`/documents/${existing.documentId}`} className="link">
+                    Open it
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() =>
+                void upload(
+                  duplicates.map((d) => d.file),
+                  true,
+                )
+              }
+              className="btn mt-3"
+            >
+              {duplicates.length === 1 ? 'Upload it anyway' : 'Upload them anyway'}
+            </button>
+          </div>
+        )}
+
         {error && (
           <div role="alert" className="notice notice-error mt-4">
             {error}
@@ -197,7 +239,7 @@ export function UploadModal({
           </div>
           <button
             type="button"
-            onClick={() => void handleSubmit()}
+            onClick={() => void upload(files, false)}
             disabled={uploading || files.length === 0}
             className="btn btn-solid text-lg"
           >

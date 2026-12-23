@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
+using GlyphLedger.Domain.Entities;
 using GlyphLedger.Infrastructure.Documents;
 using GlyphLedger.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
@@ -10,8 +12,12 @@ using Microsoft.EntityFrameworkCore;
 namespace GlyphLedger.Api.Controllers;
 
 [Route("api")]
-public sealed class ExportController(GlyphLedgerDbContext db, IDocumentLockTracker lockTracker)
-    : ApiControllerBase(db, lockTracker)
+public sealed class ExportController(
+    GlyphLedgerDbContext db,
+    IDocumentLockTracker lockTracker,
+    IFileStorageService fileStorage,
+    IAiEngineClient aiClient,
+    ILogger<ExportController> logger) : ApiControllerBase(db, lockTracker)
 {
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
     {
@@ -24,9 +30,9 @@ public sealed class ExportController(GlyphLedgerDbContext db, IDocumentLockTrack
     public async Task<IActionResult> ExportDocument(Guid id, [FromQuery] string format = "json", CancellationToken ct = default)
     {
         var normalizedFormat = format.Trim().ToLowerInvariant();
-        if (normalizedFormat is not ("json" or "md" or "txt"))
+        if (normalizedFormat is not ("json" or "md" or "txt" or "pdf"))
         {
-            return BadRequest(new { message = "Export format must be 'json', 'md', or 'txt'." });
+            return BadRequest(new { message = "Export format must be 'json', 'md', 'txt', or 'pdf'." });
         }
 
         var doc = await FullDocuments().AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);
@@ -36,14 +42,47 @@ public sealed class ExportController(GlyphLedgerDbContext db, IDocumentLockTrack
         }
 
         var detail = DocumentPipelineMapper.ToDetailDto(doc, LockTracker);
+        var baseName = SafeFileName(Path.GetFileNameWithoutExtension(doc.OriginalFileName), "document");
+        if (normalizedFormat == "pdf")
+        {
+            return await ExportPdfAsync(doc, detail, $"{baseName}.pdf", ct);
+        }
+
         var (content, contentType) = normalizedFormat switch
         {
             "txt" => (DocumentExporter.ToPlainText(detail), "text/plain; charset=utf-8"),
             "md" => (DocumentExporter.ToMarkdown(detail), "text/markdown; charset=utf-8"),
             _ => (JsonSerializer.Serialize(detail, ExportJsonOptions), "application/json")
         };
-        var baseName = SafeFileName(Path.GetFileNameWithoutExtension(doc.OriginalFileName), "document");
         return File(Encoding.UTF8.GetBytes(content), contentType, $"{baseName}.{normalizedFormat}");
+    }
+
+    private async Task<IActionResult> ExportPdfAsync(
+        Document doc,
+        DocumentDetailDto detail,
+        string fileName,
+        CancellationToken ct)
+    {
+        if (doc.Pages.Count == 0)
+        {
+            return Conflict(new { message = "This document has not been read yet, so there is no text to put in a PDF." });
+        }
+
+        try
+        {
+            await using var original = await fileStorage.OpenReadAsync(doc.StoredFilePath, ct);
+            return original is null
+                ? NotFound(new { message = "The original file is missing from storage." })
+                : File(
+                    await aiClient.BuildSearchablePdfAsync(original, doc.OriginalFileName, detail.Pages, ct),
+                    "application/pdf",
+                    fileName);
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogError(ex, "Building the PDF of document {DocumentId} failed.", doc.Id);
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = "The PDF could not be made. Try again in a moment." });
+        }
     }
 
     [HttpGet("folders/{id:guid}/export")]

@@ -12,7 +12,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace GlyphLedger.Api.Controllers;
 
@@ -22,10 +21,8 @@ public class AuthController(
     GlyphLedgerDbContext db,
     IPasswordHasher<User> passwordHasher,
     ITokenService tokenService,
-    IOptions<JwtOptions> jwtOptions) : ControllerBase
+    SessionIssuer sessions) : ControllerBase
 {
-    private readonly JwtOptions _jwtOptions = jwtOptions.Value;
-
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitPolicies.Register)]
     [AllowAnonymous]
@@ -59,9 +56,9 @@ public class AuthController(
             return BadRequest(new { message = "A valid email address is required." });
         }
 
-        if (string.IsNullOrEmpty(request.Password) || request.Password.Length < 8)
+        if (PasswordRules.FindProblem(request.Password) is { } weakness)
         {
-            return BadRequest(new { message = "Password must be at least 8 characters long." });
+            return BadRequest(new { message = weakness });
         }
 
         var normalizedUsername = username.ToLowerInvariant();
@@ -88,7 +85,7 @@ public class AuthController(
         user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
 
         db.Users.Add(user);
-        var authResponse = IssueTokensAndStageRefresh(user);
+        var authResponse = sessions.Stage(user);
         await db.SaveChangesAsync(ct);
 
         return Ok(authResponse);
@@ -128,7 +125,7 @@ public class AuthController(
             user.PasswordHash = passwordHasher.HashPassword(user, request.Password);
         }
 
-        var authResponse = IssueTokensAndStageRefresh(user);
+        var authResponse = sessions.Stage(user);
         await db.SaveChangesAsync(ct);
 
         return Ok(authResponse);
@@ -159,7 +156,7 @@ public class AuthController(
         }
 
         existing.RevokedAtUtc = DateTime.UtcNow;
-        var authResponse = IssueTokensAndStageRefresh(existing.User);
+        var authResponse = sessions.Stage(existing.User);
         await db.SaveChangesAsync(ct);
 
         return Ok(authResponse);
@@ -208,28 +205,8 @@ public class AuthController(
             return Unauthorized();
         }
 
-        return Ok(ToUserDto(user));
+        return Ok(SessionIssuer.ToDto(user));
     }
-
-    private AuthResponse IssueTokensAndStageRefresh(User user)
-    {
-        var (accessToken, expiresAtUtc) = tokenService.GenerateAccessToken(user);
-        var rawRefreshToken = tokenService.GenerateRefreshToken();
-
-        db.RefreshTokens.Add(new RefreshToken
-        {
-            Id = Guid.NewGuid(),
-            UserId = user.Id,
-            TokenHash = tokenService.HashToken(rawRefreshToken),
-            CreatedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.AddDays(_jwtOptions.RefreshTokenDays)
-        });
-
-        return new AuthResponse(accessToken, rawRefreshToken, expiresAtUtc, ToUserDto(user));
-    }
-
-    private static UserDto ToUserDto(User user) =>
-        new(user.Id, user.Username, user.Email, user.FirstName, user.LastName);
 
     private static bool IsValidEmail(string email)
     {

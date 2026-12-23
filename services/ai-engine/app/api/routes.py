@@ -1,6 +1,8 @@
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
+from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from app.export.searchable_pdf import build_searchable_pdf
 from app.extraction.extractor import _KV_SPLIT_RE, extract_fields
 from app.ml.classifier import DocumentClassifier
 from app.ocr.engine import OcrEngine
@@ -14,10 +16,13 @@ from app.schemas import (
     HealthResponse,
     ModelMetrics,
     PageAnalysis,
+    TextPage,
 )
 from app.vision.face_detector import FaceDetector
 
 router = APIRouter()
+
+_TEXT_PAGES = TypeAdapter(list[TextPage])
 
 
 def _compute_kv_line_ratio(lines: list[str]) -> float:
@@ -136,6 +141,21 @@ async def analyze_document(
         )
     except InvalidDocumentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/v1/searchable-pdf")
+async def searchable_pdf(file: UploadFile = File(...), pages: UploadFile = File(...)) -> Response:
+    """Turn a document and its (possibly corrected) lines into a PDF whose text can be searched and copied."""
+    file_bytes = await file.read(MAX_FILE_BYTES + 1)
+    try:
+        # A file part, because form fields are limited to 1 MB and dense documents can exceed that.
+        text_pages = _TEXT_PAGES.validate_json(await pages.read())
+        pdf = await run_in_threadpool(build_searchable_pdf, file_bytes, file.filename or "upload", text_pages)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="The pages are not valid.") from exc
+    except InvalidDocumentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(pdf, media_type="application/pdf")
 
 
 @router.post("/v1/classify", response_model=ClassifyResponse)

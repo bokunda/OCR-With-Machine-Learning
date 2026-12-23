@@ -53,6 +53,13 @@ public interface IAiEngineClient
         bool hasFace,
         CancellationToken ct);
 
+    /// <summary>The original file as a PDF whose text, taken from the pages' lines, can be searched and copied.</summary>
+    Task<byte[]> BuildSearchablePdfAsync(
+        Stream fileStream,
+        string fileName,
+        IReadOnlyList<DocumentPageDto> pages,
+        CancellationToken ct);
+
     Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(
         string fullText,
         DocumentCategory category,

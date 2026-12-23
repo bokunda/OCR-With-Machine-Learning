@@ -410,7 +410,7 @@ export function WorkspacePage() {
                             {doc.originalFileName}
                           </Link>
                           <span className="block text-sm text-soft">
-                            {doc.uploadedByUsername || 'system'},{' '}
+                            {doc.uploadedByUsername || 'deleted account'},{' '}
                             {new Date(doc.createdAtUtc).toLocaleDateString()}
                             {doc.hasFace && ', face found'}
                             {isBeingRead(doc.status) && <strong>, reading…</strong>}

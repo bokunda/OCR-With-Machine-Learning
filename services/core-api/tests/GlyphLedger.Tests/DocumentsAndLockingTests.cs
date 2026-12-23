@@ -1144,11 +1144,13 @@ public partial class DocumentsAndLockingTests
             string fileName,
             string contentType,
             byte[] bytes,
-            string languageHint = "auto")
+            string languageHint = "auto",
+            bool allowDuplicate = true)
         {
             using var form = new MultipartFormDataContent();
             form.Add(new StringContent(folderId.ToString()), "folderId");
             form.Add(new StringContent(languageHint), "languageHint");
+            form.Add(new StringContent(allowDuplicate.ToString()), "allowDuplicate");
             var fileContent = new ByteArrayContent(bytes);
             fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
             form.Add(fileContent, "files", fileName);
@@ -1277,10 +1279,26 @@ public partial class DocumentsAndLockingTests
                 ModelVersion: "v1"));
         }
 
+        public IReadOnlyList<DocumentPageDto>? LastPdfPages { get; private set; }
+
+        public Task<byte[]> BuildSearchablePdfAsync(
+            Stream fileStream, string fileName, IReadOnlyList<DocumentPageDto> pages, CancellationToken ct)
+        {
+            LastPdfPages = pages;
+            return ThrowOnAnalyze
+                ? throw new HttpRequestException("Simulated AI engine offline")
+                : Task.FromResult("%PDF-fake"u8.ToArray());
+        }
+
         public List<string> RemovedSampleSources { get; } = [];
 
         public Task RemoveActiveLearningSamplesAsync(string source, CancellationToken ct)
         {
+            if (ThrowOnAnalyze)
+            {
+                throw new HttpRequestException("Simulated AI engine offline");
+            }
+
             RemovedSampleSources.Add(source);
             return Task.CompletedTask;
         }

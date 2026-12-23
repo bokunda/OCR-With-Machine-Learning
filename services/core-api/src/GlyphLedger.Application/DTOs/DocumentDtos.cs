@@ -79,6 +79,9 @@ public record DocumentDetailDto(
     DateTime UpdatedAtUtc,
     IReadOnlyList<DocumentPageDto> Pages);
 
+/// <summary>Where the uploaded file already is.</summary>
+public record DuplicateDocumentDto(Guid DocumentId, string FileName, Guid FolderId, string FolderName);
+
 public record UpdateLineItemDto(Guid Id, string Text);
 
 public record UpdateDocumentLinesRequest(IReadOnlyList<UpdateLineItemDto> Lines);

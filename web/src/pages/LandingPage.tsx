@@ -18,7 +18,7 @@ const FACTS = [
   ['Reads', 'PNG, JPEG, WebP and TIFF images, and PDFs with many pages, up to 20 MB each'],
   ['Languages', 'English and Serbian, in Latin and Cyrillic script'],
   ['Picks out', 'Document numbers, dates and other fields, faces, and the type: ID card, form or document'],
-  ['Exports', 'Text, Markdown and JSON for a document, CSV and Excel for a folder'],
+  ['Exports', 'Searchable PDF, text, Markdown and JSON for a document, CSV and Excel for a folder'],
   ['Runs on', 'Your own server with Docker. No graphics card and no paid API needed'],
   ['Price', 'Free and open source, under the MIT license'],
 ];

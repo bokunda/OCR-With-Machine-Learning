@@ -95,6 +95,7 @@ builder.Services.AddOptions<StorageOptions>()
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
+builder.Services.AddScoped<SessionIssuer>();
 builder.Services.AddSingleton<LocalFileStorageService>();
 builder.Services.AddSingleton<IAmazonS3>(sp =>
     S3FileStorageService.CreateClient(sp.GetRequiredService<IOptions<StorageOptions>>().Value.S3));
@@ -111,6 +112,7 @@ builder.Services.AddScoped<DocumentTextService>();
 builder.Services.AddScoped<DemoDataSeeder>();
 builder.Services.AddHostedService<DocumentProcessingWorker>();
 builder.Services.AddHostedService<DemoResetWorker>();
+builder.Services.AddHostedService<ContentHashBackfillWorker>();
 builder.Services.AddRequestLimits();
 
 // Behind nginx (and Caddy) every request comes from a private address; the visitor's own is in X-Forwarded-For.

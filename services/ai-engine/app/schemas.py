@@ -72,6 +72,16 @@ class OcrLineDto(BaseModel):
     bbox: BoundingBox
 
 
+class TextLine(BaseModel):
+    text: str
+    bbox: BoundingBox
+
+
+class TextPage(BaseModel):
+    page_number: int
+    lines: list[TextLine]
+
+
 class PageAnalysis(BaseModel):
     page_number: int
     width: int

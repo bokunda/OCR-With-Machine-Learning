@@ -3,7 +3,9 @@ import type {
   ConfirmedDocumentCategory,
   ConfirmTypeResponse,
   DocumentDetailDto,
+  DocumentExportFormat,
   DocumentSummaryDto,
+  DuplicateDocumentDto,
   FolderDto,
   FolderMemberDto,
   LanguageHint,
@@ -23,12 +25,14 @@ export const STORAGE_KEY = 'glyphledger_auth_session_v1';
 export class ApiError extends Error {
   status: number;
   lockState?: LockStateDto;
+  duplicate?: DuplicateDocumentDto;
 
-  constructor(message: string, status: number, lockState?: LockStateDto) {
+  constructor(message: string, status: number, lockState?: LockStateDto, duplicate?: DuplicateDocumentDto) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.lockState = lockState;
+    this.duplicate = duplicate;
   }
 }
 
@@ -85,6 +89,7 @@ function notifySessionListeners(session: AuthResponse | null): void {
 async function parseErrorResponse(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status})`;
   let lockState: LockStateDto | undefined;
+  let duplicate: DuplicateDocumentDto | undefined;
 
   try {
     const contentType = res.headers.get('content-type') ?? '';
@@ -93,6 +98,7 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
         message?: string;
         title?: string;
         lockState?: LockStateDto;
+        duplicate?: DuplicateDocumentDto;
         isLocked?: boolean;
         documentId?: string;
       };
@@ -101,6 +107,7 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
       } else if (data?.title) {
         message = data.title;
       }
+      duplicate = data?.duplicate;
       if (data?.lockState) {
         lockState = data.lockState;
       } else if (typeof data?.isLocked === 'boolean' && data?.documentId) {
@@ -116,7 +123,7 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
     // Use fallback status message
   }
 
-  return new ApiError(message, res.status, lockState);
+  return new ApiError(message, res.status, lockState, duplicate);
 }
 
 /** Refresh tokens are single-use, so only one tab may rotate the shared session at a time. */
@@ -304,6 +311,20 @@ export const apiClient = {
     return requestJson<UserDto>('/api/auth/me');
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    notifySessionListeners(
+      await requestJson<AuthResponse>('/api/account/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      }),
+    );
+  },
+
+  async deleteAccount(password: string): Promise<void> {
+    await requestJson<void>('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) });
+    notifySessionListeners(null);
+  },
+
   getFolders(): Promise<FolderDto[]> {
     return requestJson<FolderDto[]>('/api/folders');
   },
@@ -331,10 +352,12 @@ export const apiClient = {
     folderId: string,
     languageHint: LanguageHint,
     files: File[],
+    allowDuplicate = false,
   ): Promise<DocumentDetailDto[]> {
     const formData = new FormData();
     formData.append('folderId', folderId);
     formData.append('languageHint', languageHint);
+    formData.append('allowDuplicate', String(allowDuplicate));
     for (const file of files) {
       formData.append('files', file);
     }
@@ -398,7 +421,7 @@ export const apiClient = {
 
   async exportDocument(
     id: string,
-    format: 'json' | 'md' | 'txt',
+    format: DocumentExportFormat,
     fallbackBaseName = 'document',
   ): Promise<void> {
     await downloadFile(

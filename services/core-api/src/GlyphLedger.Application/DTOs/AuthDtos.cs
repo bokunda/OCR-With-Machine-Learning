@@ -18,7 +18,12 @@ public record UserDto(
     string Username,
     string Email,
     string FirstName,
-    string LastName);
+    string LastName,
+    bool IsDemo);
+
+public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
+public record DeleteAccountRequest(string Password);
 
 public record AuthResponse(
     string AccessToken,

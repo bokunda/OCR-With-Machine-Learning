@@ -63,7 +63,7 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
             entity.HasMany(e => e.UploadedDocuments)
                 .WithOne(d => d.UploadedByUser)
                 .HasForeignKey(d => d.UploadedByUserId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasMany(e => e.LockedDocuments)
                 .WithOne(d => d.LockedByUser)
@@ -109,6 +109,7 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
             entity.Property(e => e.OriginalFileName).IsRequired().HasMaxLength(260);
             entity.Property(e => e.StoredFilePath).IsRequired().HasMaxLength(500);
             entity.Property(e => e.MimeType).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.ContentHash).HasMaxLength(64);
             entity.Property(e => e.LanguageHint).IsRequired().HasMaxLength(32);
             entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
             entity.Property(e => e.PredictedType).HasConversion<string>().HasMaxLength(32);
@@ -120,6 +121,7 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
             entity.Property(e => e.FieldCorrectionsJson).IsRequired().HasDefaultValue("{}");
 
             entity.HasIndex(e => new { e.FolderId, e.CreatedAtUtc });
+            entity.HasIndex(e => e.ContentHash);
 
             entity.HasMany(e => e.Pages)
                 .WithOne(p => p.Document)

@@ -32,6 +32,7 @@ import time
 from typing import Any
 
 import httpx
+import pymupdf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AI_ENGINE_DIR = REPO_ROOT / "services" / "ai-engine"
@@ -286,11 +287,19 @@ def main() -> int:
             # 3. Upload a fresh document (`sample-documents/form-application.jpg`)
             print("[3/8] Uploading fresh sample-documents/form-application.jpg via POST /api/documents...")
             form_sample_path = SAMPLE_DOCS_DIR / "form-application.jpg"
+            duplicate_resp = client.post(
+                "/api/documents",
+                headers=demo_headers,
+                data={"folderId": folder_id, "languageHint": "auto"},
+                files=[("files", ("copy.jpg", form_sample_path.read_bytes(), "image/jpeg"))],
+            )
+            assert duplicate_resp.status_code == 409, f"Expected a duplicate warning, got {duplicate_resp.status_code}"
+            assert duplicate_resp.json()["duplicate"]["fileName"] == "form-application.jpg", duplicate_resp.text
             with form_sample_path.open("rb") as f:
                 upload_resp = client.post(
                     "/api/documents",
                     headers=demo_headers,
-                    data={"folderId": folder_id, "languageHint": "auto"},
+                    data={"folderId": folder_id, "languageHint": "auto", "allowDuplicate": "true"},
                     files=[("files", ("form-application.jpg", f, "image/jpeg"))],
                 )
             assert upload_resp.status_code in (200, 201), (
@@ -436,6 +445,12 @@ def main() -> int:
             assert "## Metadata" in md_body and "## OCR Text" in md_body
             assert "[E2E Verified Form Token 2026]" in md_body
             print(f"      Markdown export verified ({len(md_body)} chars)!")
+
+            pdf_resp = client.get(f"/api/documents/{uploaded_id}/export", params={"format": "pdf"}, headers=demo_headers)
+            assert pdf_resp.status_code == 200, f"PDF export failed: {pdf_resp.status_code} {pdf_resp.text}"
+            with pymupdf.open(stream=pdf_resp.content, filetype="pdf") as pdf:
+                assert pdf[0].search_for("E2E Verified Form Token 2026"), "The corrected text is not in the PDF"
+            print(f"      Searchable PDF verified ({len(pdf_resp.content)} bytes)!")
 
             # 7. Review queue
             print("[7/8] Checking the least certain line and measuring reading accuracy...")

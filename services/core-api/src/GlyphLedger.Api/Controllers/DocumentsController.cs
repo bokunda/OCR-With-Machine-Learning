@@ -52,14 +52,18 @@ public sealed class DocumentsController(
             .ToList());
     }
 
-    /// <summary>Stores the files and returns at once; each document is Pending until the background worker has read it.</summary>
+    /// <summary>
+    /// Stores the files and returns at once; each document is Pending until the background worker has read it.
+    /// A file the user can already open somewhere is refused with its location, unless allowDuplicate is set.
+    /// </summary>
     [HttpPost]
     [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<ActionResult<IReadOnlyList<DocumentDetailDto>>> UploadDocuments(
         [FromForm] Guid folderId,
         [FromForm] string? languageHint,
         [FromForm] List<IFormFile> files,
-        CancellationToken ct)
+        [FromForm] bool allowDuplicate = false,
+        CancellationToken ct = default)
     {
         var folder = await Db.Folders.AccessibleTo(CurrentUserId).SingleOrDefaultAsync(f => f.Id == folderId, ct);
         if (folder is null)
@@ -84,7 +88,7 @@ public sealed class DocumentsController(
             return Unauthorized();
         }
 
-        var validatedFiles = new List<(IFormFile File, string MimeType)>(files.Count);
+        var validatedFiles = new List<(IFormFile File, string MimeType, string ContentHash)>(files.Count);
         foreach (var file in files)
         {
             await using var stream = file.OpenReadStream();
@@ -99,13 +103,25 @@ public sealed class DocumentsController(
                 return BadRequest(new { message = error ?? $"Invalid upload '{file.FileName}'." });
             }
 
-            validatedFiles.Add((file, detectedMimeType));
+            stream.Position = 0;
+            var contentHash = await ContentHasher.HashAsync(stream, ct);
+            if (!allowDuplicate && await FindDuplicateAsync(contentHash, ct) is { } duplicate)
+            {
+                return Conflict(new
+                {
+                    message = $"'{file.FileName}' is already in the folder '{duplicate.FolderName}'"
+                        + (duplicate.FileName == file.FileName ? "." : $" as '{duplicate.FileName}'."),
+                    duplicate
+                });
+            }
+
+            validatedFiles.Add((file, detectedMimeType, contentHash));
         }
 
         var createdDocs = new List<Document>(validatedFiles.Count);
         try
         {
-            foreach (var (file, detectedMimeType) in validatedFiles)
+            foreach (var (file, detectedMimeType, contentHash) in validatedFiles)
             {
                 var docId = Guid.NewGuid();
                 await using var uploadStream = file.OpenReadStream();
@@ -122,6 +138,7 @@ public sealed class DocumentsController(
                     StoredFilePath = storedPath,
                     MimeType = detectedMimeType,
                     FileSizeBytes = file.Length,
+                    ContentHash = contentHash,
                     LanguageHint = effectiveHint,
                     Status = DocumentStatus.Pending,
                     UploadedByUserId = user.Id,
@@ -263,6 +280,13 @@ public sealed class DocumentsController(
 
         return Accepted(DocumentPipelineMapper.ToDetailDto(doc, LockTracker));
     }
+
+    private Task<DuplicateDocumentDto?> FindDuplicateAsync(string contentHash, CancellationToken ct) => Db.Documents
+        .AccessibleTo(CurrentUserId)
+        .Where(d => d.ContentHash == contentHash)
+        .OrderBy(d => d.CreatedAtUtc)
+        .Select(d => new DuplicateDocumentDto(d.Id, d.OriginalFileName, d.FolderId, d.Folder!.Name))
+        .FirstOrDefaultAsync(ct);
 
     private static string TruncateFileName(string fileName)
     {

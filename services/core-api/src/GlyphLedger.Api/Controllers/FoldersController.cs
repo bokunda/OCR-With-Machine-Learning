@@ -4,6 +4,7 @@ using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
 using GlyphLedger.Infrastructure.Persistence;
+using GlyphLedger.Infrastructure.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -133,35 +134,11 @@ public sealed partial class FoldersController(
             });
         }
 
-        var filesToDelete = folder.Documents
-            .Select(doc => (
-                DocumentId: doc.Id,
-                Paths: new List<string> { doc.StoredFilePath }
-                    .Concat(doc.Pages.Select(p => p.ImageStoredPath))
-                    .ToList()))
-            .ToList();
-
+        var documents = folder.Documents.ToList();
         Db.Folders.Remove(folder);
         await Db.SaveChangesAsync(ct);
 
-        if (filesToDelete.Count > 0)
-        {
-            foreach (var item in filesToDelete)
-            {
-                try
-                {
-                    await fileStorage.DeleteDocumentFilesAsync(item.DocumentId, item.Paths, CancellationToken.None);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(
-                        ex,
-                        "Best-effort physical file cleanup failed for document {DocumentId} after folder {FolderId} deletion.",
-                        item.DocumentId,
-                        id);
-                }
-            }
-        }
+        await fileStorage.DeleteBestEffortAsync(documents, logger);
 
         return NoContent();
     }

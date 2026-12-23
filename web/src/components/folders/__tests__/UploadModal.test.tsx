@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient, ApiError } from '../../../api/client';
 import type { DocumentDetailDto } from '../../../types/api';
@@ -32,5 +33,45 @@ describe('UploadModal', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByText("'bad.pdf' could not be read.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /upload 1 file$/i })).toBeInTheDocument();
+  });
+
+  it('says where a file already is, and uploads it again only when asked', async () => {
+    const upload = vi
+      .spyOn(apiClient, 'uploadDocuments')
+      .mockImplementation(async (_folder, _hint, [file], allowDuplicate) => {
+        if (file.name === 'scan.png' && !allowDuplicate) {
+          throw new ApiError('Already there.', 409, undefined, {
+            documentId: 'd1',
+            fileName: 'original.png',
+            folderId: 'f0',
+            folderName: 'Contracts',
+          });
+        }
+        if (file.name === 'bad.pdf') throw new ApiError("'bad.pdf' could not be read.", 400);
+        return [{ id: file.name } as DocumentDetailDto];
+      });
+    const onClose = vi.fn();
+    const { container } = render(
+      <MemoryRouter>
+        <UploadModal open folderId="f1" folderName="F" onClose={onClose} onUploaded={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(['x'], 'scan.png'), new File(['x'], 'bad.pdf')] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /upload 2 files/i }));
+
+    expect(await screen.findByText(/scan\.png, in Contracts as original\.png/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/documents/d1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload it anyway' }));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
+    expect(upload.mock.lastCall?.[3]).toBe(true);
+    await waitFor(() => expect(screen.queryByText(/original\.png/)).not.toBeInTheDocument());
+
+    // The file that failed is still there to retry.
+    expect(screen.getByRole('button', { name: /upload 1 file$/i })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

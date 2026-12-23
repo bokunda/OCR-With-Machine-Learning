@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AccountPage } from './pages/AccountPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { DocumentStudioPage } from './pages/DocumentStudioPage';
@@ -58,6 +59,7 @@ export function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
             <Route path="/documents/:id" element={<DocumentStudioPage />} />
+            <Route path="/account" element={<AccountPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/review" replace />} />

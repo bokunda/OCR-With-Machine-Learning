@@ -10,6 +10,10 @@ public class Document
     public string StoredFilePath { get; set; } = string.Empty;
     public string MimeType { get; set; } = string.Empty;
     public long FileSizeBytes { get; set; }
+
+    /// <summary>SHA-256 of the original file. Null until documents from before duplicates were recognized are hashed.</summary>
+    public string? ContentHash { get; set; }
+
     public int PageCount { get; set; }
     public string LanguageHint { get; set; } = "auto";
 
@@ -32,7 +36,8 @@ public class Document
     public bool IsConfirmed { get; set; }
     public string ModelVersion { get; set; } = "v1";
 
-    public Guid UploadedByUserId { get; set; }
+    /// <summary>Null when that account was deleted; the document then stays with the folder's owner.</summary>
+    public Guid? UploadedByUserId { get; set; }
     public User? UploadedByUser { get; set; }
 
     public Guid? LockedByUserId { get; set; }

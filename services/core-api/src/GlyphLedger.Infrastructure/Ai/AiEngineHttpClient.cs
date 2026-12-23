@@ -86,6 +86,29 @@ public sealed class AiEngineHttpClient(
                 : payload.ExtractedFields);
     }
 
+    public async Task<byte[]> BuildSearchablePdfAsync(
+        Stream fileStream,
+        string fileName,
+        IReadOnlyList<DocumentPageDto> pages,
+        CancellationToken ct)
+    {
+        var textPages = pages.Select(p => new WireTextPage(
+            p.PageNumber,
+            p.Lines.Select(l => new WireTextLine(l.Text, new WireBoundingBox(l.X1, l.Y1, l.X2, l.Y2))).ToList()));
+
+        using var form = new MultipartFormDataContent();
+        using var fileContent = new StreamContent(new NonClosingStream(fileStream));
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(fileContent, "file", fileName);
+        form.Add(JsonContent.Create(textPages, options: WireJsonOptions), "pages", "pages.json");
+
+        return await SendAsync(
+            () => httpClient.PostAsync("v1/searchable-pdf", form, ct),
+            content => content.ReadAsByteArrayAsync(ct),
+            "POST v1/searchable-pdf",
+            ct);
+    }
+
     public async Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(
         string fullText,
         DocumentCategory category,
@@ -139,19 +162,27 @@ public sealed class AiEngineHttpClient(
     /// Sends a request and reads its payload, surfacing timeouts and malformed payloads as
     /// <see cref="HttpRequestException"/> so callers handle every AI engine failure the same way.
     /// </summary>
+    private Task<T> SendAsync<T>(Func<Task<HttpResponseMessage>> send, string operation, CancellationToken ct)
+        where T : class =>
+        SendAsync(
+            send,
+            async content => await content.ReadFromJsonAsync<T>(WireJsonOptions, ct)
+                ?? throw new HttpRequestException($"AI engine returned an empty response for {operation}."),
+            operation,
+            ct);
+
     private async Task<T> SendAsync<T>(
         Func<Task<HttpResponseMessage>> send,
+        Func<HttpContent, Task<T>> read,
         string operation,
         CancellationToken ct)
-        where T : class
     {
         try
         {
             using var response = await send();
             await EnsureSuccessAsync(response, operation, ct);
 
-            return await response.Content.ReadFromJsonAsync<T>(WireJsonOptions, ct)
-                ?? throw new HttpRequestException($"AI engine returned an empty response for {operation}.");
+            return await read(response.Content);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
@@ -228,6 +259,14 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("y1")] double Y1,
         [property: JsonPropertyName("x2")] double X2,
         [property: JsonPropertyName("y2")] double Y2);
+
+    private sealed record WireTextLine(
+        [property: JsonPropertyName("text")] string Text,
+        [property: JsonPropertyName("bbox")] WireBoundingBox Bbox);
+
+    private sealed record WireTextPage(
+        [property: JsonPropertyName("page_number")] int PageNumber,
+        [property: JsonPropertyName("lines")] List<WireTextLine> Lines);
 
     private sealed record WireExplainability(
         [property: JsonPropertyName("top_tokens")] List<string> TopTokens,

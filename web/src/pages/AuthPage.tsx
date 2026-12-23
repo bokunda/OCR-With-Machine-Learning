@@ -1,8 +1,9 @@
-import { useState, type ComponentProps, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { Confidence } from '../components/common/CategoryBadge';
+import { TextField } from '../components/common/TextField';
 import { Wordmark } from '../components/common/Wordmark';
 import { useAuth } from '../context/AuthContext';
 
@@ -13,26 +14,6 @@ const SPECIMEN = [
   { text: 'Expires 08/31/2021', confidence: 0.993 },
   { text: 'MICHAEL, M', confidence: 0.968 },
 ];
-
-function Field({
-  id,
-  label,
-  onValue,
-  ...input
-}: {
-  id: string;
-  label: string;
-  onValue: (value: string) => void;
-} & Omit<ComponentProps<'input'>, 'id' | 'onChange'>) {
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-semibold text-soft">
-        {label}
-      </label>
-      <input id={id} required onChange={(e) => onValue(e.target.value)} className="field" {...input} />
-    </div>
-  );
-}
 
 export function AuthPage() {
   const { login, register } = useAuth();
@@ -152,7 +133,7 @@ export function AuthPage() {
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-8 space-y-5">
             {mode === 'login' ? (
-              <Field
+              <TextField
                 id="login-identifier"
                 label="Username or email"
                 autoComplete="username"
@@ -162,14 +143,14 @@ export function AuthPage() {
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-5">
-                  <Field
+                  <TextField
                     id="reg-first"
                     label="First name"
                     autoComplete="given-name"
                     value={firstName}
                     onValue={setFirstName}
                   />
-                  <Field
+                  <TextField
                     id="reg-last"
                     label="Last name"
                     autoComplete="family-name"
@@ -177,7 +158,7 @@ export function AuthPage() {
                     onValue={setLastName}
                   />
                 </div>
-                <Field
+                <TextField
                   id="reg-username"
                   label="Username"
                   autoComplete="username"
@@ -186,7 +167,7 @@ export function AuthPage() {
                   value={username}
                   onValue={setUsername}
                 />
-                <Field
+                <TextField
                   id="reg-email"
                   label="Email"
                   type="email"
@@ -196,7 +177,7 @@ export function AuthPage() {
                 />
               </>
             )}
-            <Field
+            <TextField
               id="auth-password"
               label={mode === 'register' ? 'Password, at least 8 characters' : 'Password'}
               type="password"

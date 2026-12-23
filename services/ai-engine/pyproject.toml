@@ -17,6 +17,7 @@ dependencies = [
     "onnxruntime>=1.32",
     "pytesseract>=0.3.13",
     "pillow>=10.4",
+    "pymupdf-fonts>=1.0.5",
 ]
 
 [dependency-groups]

@@ -30,6 +30,10 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ContentHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
@@ -116,10 +120,12 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("UploadedByUserId")
+                    b.Property<Guid?>("UploadedByUserId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ContentHash");
 
                     b.HasIndex("LockedByUserId");
 
@@ -358,8 +364,7 @@ namespace GlyphLedger.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasOne("GlyphLedger.Domain.Entities.User", "UploadedByUser")
                         .WithMany("UploadedDocuments")
                         .HasForeignKey("UploadedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Folder");
 

@@ -9,6 +9,8 @@ export interface UserDto {
   email: string;
   firstName: string;
   lastName: string;
+  /** Missing in sessions stored before the field existed. */
+  isDemo?: boolean;
 }
 
 export interface AuthResponse {
@@ -17,6 +19,16 @@ export interface AuthResponse {
   expiresAtUtc: string;
   user: UserDto;
 }
+
+/** Where a file that was uploaded again already is. */
+export interface DuplicateDocumentDto {
+  documentId: string;
+  fileName: string;
+  folderId: string;
+  folderName: string;
+}
+
+export type DocumentExportFormat = 'pdf' | 'txt' | 'md' | 'json';
 
 export interface LoginRequest {
   usernameOrEmail: string;

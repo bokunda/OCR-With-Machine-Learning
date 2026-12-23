@@ -34,6 +34,10 @@ public sealed class DemoDataSeeder(
         ("doc-serbian-enzynorm.png", "srp")
     ];
 
+    /// <summary>Its password is public, so nobody may change or delete it for everyone else.</summary>
+    public static bool IsDemoAccount(User user) =>
+        string.Equals(user.Username, DemoUsername, StringComparison.OrdinalIgnoreCase);
+
     public async Task SeedAsync(CancellationToken ct)
     {
         var rawEnabled = configuration["DemoSeed:Enabled"];
@@ -154,6 +158,8 @@ public sealed class DemoDataSeeder(
             }
 
             stream.Position = 0;
+            var contentHash = await ContentHasher.HashAsync(stream, ct);
+            stream.Position = 0;
             var docId = Guid.NewGuid();
             db.Documents.Add(new Document
             {
@@ -163,6 +169,7 @@ public sealed class DemoDataSeeder(
                 StoredFilePath = await fileStorage.SaveOriginalAsync(docId, Path.GetExtension(fileName), stream, ct),
                 MimeType = mimeType,
                 FileSizeBytes = stream.Length,
+                ContentHash = contentHash,
                 LanguageHint = languageHint,
                 Status = DocumentStatus.Pending,
                 UploadedByUserId = demoUser.Id,
