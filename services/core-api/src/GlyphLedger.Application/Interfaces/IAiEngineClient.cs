@@ -58,7 +58,11 @@ public interface IAiEngineClient
         DocumentCategory category,
         bool hasFace,
         bool autoRetrain,
+        string source,
         CancellationToken ct);
+
+    /// <summary>Forgets every training sample a source confirmed and retrains if there were any.</summary>
+    Task RemoveActiveLearningSamplesAsync(string source, CancellationToken ct);
 
     Task<ModelMetricsDto> GetMetricsAsync(CancellationToken ct);
 

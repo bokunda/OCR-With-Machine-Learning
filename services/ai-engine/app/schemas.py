@@ -108,6 +108,7 @@ class ActiveLearningSampleRequest(BaseModel):
     category: TrainableCategory
     has_face: bool = False
     auto_retrain: bool = True
+    source: str = Field(default="", max_length=64)
 
 
 class HealthResponse(BaseModel):

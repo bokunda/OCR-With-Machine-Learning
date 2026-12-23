@@ -1,8 +1,8 @@
 import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Minus, Plus, RotateCw } from 'lucide-react';
 import { buildProtectedImageUrl } from '../../api/client';
-import { confidenceColor } from '../common/CategoryBadge';
-import type { DocumentPageDto } from '../../types/api';
+import { confidenceColor, REVIEW_THRESHOLD } from '../common/CategoryBadge';
+import type { DocumentPageDto, OcrLineItemDto } from '../../types/api';
 
 interface InteractivePageCanvasProps {
   page: DocumentPageDto | null;
@@ -13,10 +13,12 @@ interface InteractivePageCanvasProps {
   hoveredLineIndex: number | null;
   onHoverLine: (lineIndex: number | null) => void;
   onSelectLine?: (lineIndex: number) => void;
+  emptyMessage?: string;
 }
 
-function getBoxStrokeColor(confidence: number, isHighlighted: boolean): string {
-  return isHighlighted ? 'var(--color-ink)' : confidenceColor(confidence);
+function getBoxStrokeColor(line: OcrLineItemDto, isHighlighted: boolean): string {
+  if (isHighlighted) return 'var(--color-ink)';
+  return line.isReviewed ? 'var(--color-good)' : confidenceColor(line.confidence, REVIEW_THRESHOLD);
 }
 
 export function InteractivePageCanvas({
@@ -28,6 +30,7 @@ export function InteractivePageCanvas({
   hoveredLineIndex,
   onHoverLine,
   onSelectLine,
+  emptyMessage = 'This document has no page image.',
 }: InteractivePageCanvasProps) {
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -131,7 +134,7 @@ export function InteractivePageCanvas({
         }`}
       >
         {!page ? (
-          <p>This document has no page image.</p>
+          <p>{emptyMessage}</p>
         ) : (
           <div
             className="relative inline-block max-w-full"
@@ -179,7 +182,7 @@ export function InteractivePageCanvas({
 
                   {page.lines.map((line) => {
                     const isHighlighted = hoveredLineIndex === line.lineIndex;
-                    const strokeColor = getBoxStrokeColor(line.confidence, isHighlighted);
+                    const strokeColor = getBoxStrokeColor(line, isHighlighted);
                     const x = line.x1 * 1000;
                     const y = line.y1 * 1000;
                     const width = Math.max(4, (line.x2 - line.x1) * 1000);
@@ -231,8 +234,8 @@ export function InteractivePageCanvas({
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-table-line px-4 py-2 text-sm">
         <span>How sure the reading is:</span>
         {[
-          { label: '85% and up', color: 'var(--color-good)' },
-          { label: '60 to 84%', color: 'var(--color-fair)' },
+          { label: '95% and up, or checked', color: 'var(--color-good)' },
+          { label: '60 to 94%', color: 'var(--color-fair)' },
           { label: 'below 60%', color: 'var(--color-poor)' },
         ].map(({ label, color }) => (
           <span key={label} className="inline-flex items-center gap-1.5">

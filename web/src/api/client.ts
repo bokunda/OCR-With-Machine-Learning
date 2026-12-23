@@ -5,11 +5,15 @@ import type {
   DocumentDetailDto,
   DocumentSummaryDto,
   FolderDto,
+  FolderMemberDto,
   LanguageHint,
   LockStateDto,
   LoginRequest,
   ModelMetricsDto,
+  ReadingAccuracyDto,
   RegisterRequest,
+  ReviewQueueDto,
+  SearchResultDto,
   UpdateLineItemDto,
   UserDto,
 } from '../types/api';
@@ -236,6 +240,23 @@ export function parseDownloadFileName(disposition: string): string | null {
   return /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? null;
 }
 
+async function downloadFile(path: string, fallbackName: string): Promise<void> {
+  const res = await requestRaw(path);
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const url = URL.createObjectURL(await res.blob());
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download =
+    parseDownloadFileName(res.headers.get('content-disposition') ?? '') ?? fallbackName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const apiClient = {
   refreshSession(staleAccessToken: string): Promise<AuthResponse | null> {
     return refreshActiveSession(staleAccessToken);
@@ -380,25 +401,60 @@ export const apiClient = {
     format: 'json' | 'md' | 'txt',
     fallbackBaseName = 'document',
   ): Promise<void> {
-    const res = await requestRaw(
+    await downloadFile(
       `/api/documents/${encodeURIComponent(id)}/export?format=${format}`,
+      `${fallbackBaseName}.${format}`,
     );
-    if (!res.ok) {
-      throw await parseErrorResponse(res);
-    }
+  },
 
-    const blob = await res.blob();
-    const disposition = res.headers.get('content-disposition') ?? '';
-    const filename = parseDownloadFileName(disposition) ?? `${fallbackBaseName}.${format}`;
+  exportFolder(id: string, format: 'csv' | 'xlsx'): Promise<void> {
+    return downloadFile(
+      `/api/folders/${encodeURIComponent(id)}/export?format=${format}`,
+      `folder.${format}`,
+    );
+  },
 
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+  addFolderMember(folderId: string, usernameOrEmail: string): Promise<FolderMemberDto> {
+    return requestJson<FolderMemberDto>(`/api/folders/${encodeURIComponent(folderId)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ usernameOrEmail }),
+    });
+  },
+
+  removeFolderMember(folderId: string, userId: string): Promise<void> {
+    return requestJson<void>(
+      `/api/folders/${encodeURIComponent(folderId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  updateDocumentFields(
+    id: string,
+    fields: Record<string, string | null>,
+  ): Promise<DocumentDetailDto> {
+    return requestJson<DocumentDetailDto>(`/api/documents/${encodeURIComponent(id)}/fields`, {
+      method: 'PUT',
+      body: JSON.stringify({ fields }),
+    });
+  },
+
+  getReviewQueue(): Promise<ReviewQueueDto> {
+    return requestJson<ReviewQueueDto>('/api/review');
+  },
+
+  checkLine(lineId: string, text: string): Promise<void> {
+    return requestJson<void>(`/api/review/${encodeURIComponent(lineId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  getReadingAccuracy(): Promise<ReadingAccuracyDto> {
+    return requestJson<ReadingAccuracyDto>('/api/review/accuracy');
+  },
+
+  search(query: string): Promise<SearchResultDto[]> {
+    return requestJson<SearchResultDto[]>(`/api/search?q=${encodeURIComponent(query)}`);
   },
 
   getMlMetrics(): Promise<ModelMetricsDto> {

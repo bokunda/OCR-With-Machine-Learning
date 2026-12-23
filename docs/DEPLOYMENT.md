@@ -103,9 +103,22 @@ Set in `.env`:
 | `POSTGRES_PASSWORD` | public dev value; required in production | Applied only when `pgdata` is first created |
 | `POSTGRES_DB`, `POSTGRES_USER` | `glyphledger` | Database name and user |
 | `DEMO_SEED_ENABLED` | `true` | Production overlay only: creates the demo account and samples when there are no users yet |
+| `DEMO_RESET_HOURS` | `24` | Production overlay only: how often the demo account goes back to its starting state. `0` turns it off |
 | `WEB_PORT` | `8080` | Local only: published port |
 
-Compose passes these on to the containers. Outside Compose, set the `core-api` variables directly: `Database__Provider=Postgres`, `Database__ConnectionString`, `AiEngine__BaseUrl`, `Jwt__SigningKey`, `Storage__RootPath`, `DemoSeed__Enabled`.
+Compose passes these on to the containers. Outside Compose, set the `core-api` variables directly: `Database__Provider=Postgres`, `Database__ConnectionString`, `AiEngine__BaseUrl`, `Jwt__SigningKey`, `Storage__RootPath`, `DemoSeed__Enabled`, `DemoSeed__ResetHours`.
+
+Request limits can be changed on `core-api` with `RateLimits__<name>`:
+
+| Name | Default | Counted per |
+| --- | --- | --- |
+| `Login` | 10 a minute | address |
+| `Register` | 10 an hour | address |
+| `Upload` (also "Read again") | 60 in 10 minutes | account |
+| `Retrain` | 5 in 10 minutes | account |
+| `Sharing` | 20 in 10 minutes | account |
+
+The address limits rely on the `X-Forwarded-For` header that Caddy writes. Behind another proxy, make sure it overwrites that header instead of passing on what the visitor sent.
 
 ## Operations
 
@@ -147,12 +160,21 @@ git pull
 docker compose up -d --build --wait
 ```
 
-Back up first. The database schema is created on first start but **not migrated** afterwards: a release that changes the entity classes needs a manual schema change or a fresh database.
+Back up first. `core-api` applies database migrations when it starts, including on databases created before migrations existed. An older version does not run on a migrated database, so going back means restoring the backup.
+
+Folders used to be visible to everyone. After the update each one belongs to the account that created it, which can share it again from the Documents page.
+
+**Change the schema** (for developers): after editing the entities, build and add the migration for both providers from `services/core-api/src/GlyphLedger.Infrastructure`:
+
+```bash
+dotnet ef migrations add <Name> -c SqliteGlyphLedgerDbContext -o Persistence/Migrations/Sqlite
+dotnet ef migrations add <Name> -c PostgresGlyphLedgerDbContext -o Persistence/Migrations/Postgres
+```
 
 ## Before you make it public
 
-- **The demo account is public.** Its password is in this repository, and folders are shared by all users, so any visitor can see, edit and delete documents. For a public demo that may be fine; for real documents set `DEMO_SEED_ENABLED=false` before the first start.
-- **Anyone can register**, and nothing limits login attempts or uploads. OCR is CPU-heavy, so a few busy visitors can saturate a small server. For private use, put the site behind access control such as Cloudflare Access or a VPN.
+- **The demo account is public.** Its password is in this repository, so any visitor can see, edit and delete what is in it until the next reset. The reset deletes everything in that account and what it taught the model. Other accounts see only their own folders and those shared with them. To run without a demo, set `DEMO_SEED_ENABLED=false` before the first start.
+- **Anyone can register.** Rate limits slow down password guessing and upload floods, but documents are read one at a time, so many uploads mean a longer wait for everyone. All accounts also share one classification model. For private use, put the site behind access control such as Cloudflare Access or a VPN.
 - **Do not upload real identity documents** to an instance other people can reach.
 
 ## Troubleshooting

@@ -1,30 +1,29 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using System.Text.RegularExpressions;
+using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
 using GlyphLedger.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace GlyphLedger.Api.Controllers;
 
-[ApiController]
-[Authorize]
 [Route("api/folders")]
-public partial class FoldersController(
+public sealed partial class FoldersController(
     GlyphLedgerDbContext db,
     IFileStorageService fileStorage,
     IDocumentLockTracker lockTracker,
-    ILogger<FoldersController> logger) : ControllerBase
+    ILogger<FoldersController> logger) : ApiControllerBase(db, lockTracker)
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<FolderDto>>> GetFolders(CancellationToken ct)
     {
-        var folders = await db.Folders
+        var userId = CurrentUserId;
+        var folders = await Db.Folders
             .AsNoTracking()
+            .AccessibleTo(userId)
             .OrderBy(f => f.Name)
             .ThenBy(f => f.CreatedAtUtc)
             .Select(f => new FolderDto(
@@ -32,8 +31,13 @@ public partial class FoldersController(
                 f.Name,
                 f.Slug,
                 f.Documents.Count,
-                f.CreatedByUser != null ? f.CreatedByUser.Username : string.Empty,
-                f.CreatedAtUtc))
+                f.CreatedByUser!.Username,
+                f.CreatedAtUtc,
+                f.CreatedByUserId == userId,
+                f.Members
+                    .OrderBy(m => m.User!.Username)
+                    .Select(m => new FolderMemberDto(m.UserId, m.User!.Username))
+                    .ToList()))
             .ToListAsync(ct);
 
         return Ok(folders);
@@ -60,31 +64,19 @@ public partial class FoldersController(
             return BadRequest(new { message = "Folder name must contain at least one alphanumeric character." });
         }
 
-        var normalizedName = name.ToLowerInvariant();
-        var exists = await db.Folders.AnyAsync(
-            f => f.Slug == slug || f.Name.ToLower() == normalizedName,
-            ct);
-
-        if (exists)
-        {
-            return Conflict(new { message = "A folder with this name or slug already exists." });
-        }
-
-        var rawUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-        if (!Guid.TryParse(rawUserId, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        var user = await db.Users
-            .AsNoTracking()
-            .SingleOrDefaultAsync(u => u.Id == userId, ct);
-
+        var user = await GetCurrentUserAsync(ct);
         if (user is null)
         {
             return Unauthorized();
+        }
+
+        var normalizedName = name.ToLowerInvariant();
+        var exists = await Db.Folders.AnyAsync(
+            f => f.CreatedByUserId == user.Id && (f.Slug == slug || f.Name.ToLower() == normalizedName),
+            ct);
+        if (exists)
+        {
+            return Conflict(new { message = "You already have a folder with this name." });
         }
 
         var folder = new VirtualFolder
@@ -96,8 +88,8 @@ public partial class FoldersController(
             CreatedAtUtc = DateTime.UtcNow
         };
 
-        db.Folders.Add(folder);
-        await db.SaveChangesAsync(ct);
+        Db.Folders.Add(folder);
+        await Db.SaveChangesAsync(ct);
 
         var dto = new FolderDto(
             folder.Id,
@@ -105,7 +97,9 @@ public partial class FoldersController(
             folder.Slug,
             0,
             user.Username,
-            folder.CreatedAtUtc);
+            folder.CreatedAtUtc,
+            IsOwner: true,
+            Members: []);
 
         return Created($"/api/folders/{folder.Id}", dto);
     }
@@ -113,7 +107,9 @@ public partial class FoldersController(
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeleteFolder(Guid id, CancellationToken ct)
     {
-        var folder = await db.Folders
+        var userId = CurrentUserId;
+        var folder = await Db.Folders
+            .AccessibleTo(userId)
             .Include(f => f.Documents)
             .ThenInclude(d => d.Pages)
             .SingleOrDefaultAsync(f => f.Id == id, ct);
@@ -123,14 +119,12 @@ public partial class FoldersController(
             return NotFound();
         }
 
-        var rawUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-        if (!Guid.TryParse(rawUserId, out var userId))
+        if (folder.CreatedByUserId != userId)
         {
-            return Unauthorized();
+            return OwnerOnly();
         }
 
-        var lockedDocument = folder.Documents.FirstOrDefault(d => !lockTracker.CanUserEdit(d.Id, userId));
+        var lockedDocument = folder.Documents.FirstOrDefault(d => !LockTracker.CanUserEdit(d.Id, userId));
         if (lockedDocument is not null)
         {
             return Conflict(new
@@ -147,8 +141,8 @@ public partial class FoldersController(
                     .ToList()))
             .ToList();
 
-        db.Folders.Remove(folder);
-        await db.SaveChangesAsync(ct);
+        Db.Folders.Remove(folder);
+        await Db.SaveChangesAsync(ct);
 
         if (filesToDelete.Count > 0)
         {
@@ -171,6 +165,69 @@ public partial class FoldersController(
 
         return NoContent();
     }
+
+    /// <summary>Lets another account read and edit everything in the folder.</summary>
+    [HttpPost("{id:guid}/members")]
+    [EnableRateLimiting(RateLimitPolicies.Sharing)]
+    public async Task<ActionResult<FolderMemberDto>> AddMember(
+        Guid id,
+        [FromBody] AddFolderMemberRequest request,
+        CancellationToken ct)
+    {
+        var userId = CurrentUserId;
+        var folder = await Db.Folders.AccessibleTo(userId).Include(f => f.Members).SingleOrDefaultAsync(f => f.Id == id, ct);
+        if (folder is null)
+        {
+            return NotFound();
+        }
+
+        if (folder.CreatedByUserId != userId)
+        {
+            return OwnerOnly();
+        }
+
+        var identifier = (request.UsernameOrEmail ?? string.Empty).Trim().ToLowerInvariant();
+        var member = await Db.Users.SingleOrDefaultAsync(
+            u => u.Username.ToLower() == identifier || u.Email.ToLower() == identifier, ct);
+        if (member is null)
+        {
+            return NotFound(new { message = "No account has that username or email." });
+        }
+
+        if (member.Id == userId || folder.Members.Any(m => m.UserId == member.Id))
+        {
+            return Conflict(new { message = $"{member.Username} already has access to this folder." });
+        }
+
+        Db.FolderMembers.Add(new FolderMember { FolderId = id, UserId = member.Id });
+        await Db.SaveChangesAsync(ct);
+        return Ok(new FolderMemberDto(member.Id, member.Username));
+    }
+
+    /// <summary>The owner can remove anyone; everyone else can only leave.</summary>
+    [HttpDelete("{id:guid}/members/{memberId:guid}")]
+    public async Task<IActionResult> RemoveMember(Guid id, Guid memberId, CancellationToken ct)
+    {
+        var userId = CurrentUserId;
+        var folder = await Db.Folders.AccessibleTo(userId).Include(f => f.Members).SingleOrDefaultAsync(f => f.Id == id, ct);
+        var member = folder?.Members.SingleOrDefault(m => m.UserId == memberId);
+        if (folder is null || member is null)
+        {
+            return NotFound();
+        }
+
+        if (folder.CreatedByUserId != userId && memberId != userId)
+        {
+            return OwnerOnly();
+        }
+
+        Db.FolderMembers.Remove(member);
+        await Db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    private ObjectResult OwnerOnly() =>
+        StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the folder's owner can do that." });
 
     [GeneratedRegex(@"[^a-z0-9]+")]
     private static partial Regex SlugNonAlphanumericRegex();

@@ -38,6 +38,13 @@ export interface FolderDto {
   documentCount: number;
   createdByUsername: string;
   createdAtUtc: string;
+  isOwner: boolean;
+  members: FolderMemberDto[];
+}
+
+export interface FolderMemberDto {
+  userId: string;
+  username: string;
 }
 
 export interface BoundingBoxDto {
@@ -57,6 +64,9 @@ export interface OcrLineItemDto {
   pageNumber: number;
   lineIndex: number;
   text: string;
+  /** What the OCR engine read, before any correction. */
+  originalText: string;
+  isReviewed: boolean;
   confidence: number;
   x1: number;
   y1: number;
@@ -90,6 +100,7 @@ export interface DocumentSummaryDto {
   lockedByUsername: string | null;
   uploadedByUsername: string;
   createdAtUtc: string;
+  linesToReview: number;
 }
 
 export interface DocumentDetailDto {
@@ -113,6 +124,8 @@ export interface DocumentDetailDto {
   isConfirmed: boolean;
   modelVersion: string;
   extractedFields: Record<string, unknown>;
+  /** Names of the fields whose value a person typed in. */
+  correctedFields: string[];
   lockedByUserId: string | null;
   lockedByUsername: string | null;
   lockAcquiredAtUtc: string | null;
@@ -125,6 +138,47 @@ export interface DocumentDetailDto {
 export interface UpdateLineItemDto {
   id: string;
   text: string;
+}
+
+export interface ReviewLineDto {
+  lineId: string;
+  documentId: string;
+  documentName: string;
+  folderName: string;
+  pageNumber: number;
+  lineIndex: number;
+  pageWidth: number;
+  pageHeight: number;
+  imageUrl: string;
+  text: string;
+  confidence: number;
+  box: BoundingBoxDto;
+}
+
+export interface ReviewQueueDto {
+  total: number;
+  lines: ReviewLineDto[];
+}
+
+export interface ReadingAccuracyDto {
+  checkedLines: number;
+  correctedLines: number;
+  characterAccuracy: number | null;
+  waitingLines: number;
+}
+
+export interface SearchMatchDto {
+  lineId: string;
+  pageNumber: number;
+  lineIndex: number;
+  text: string;
+}
+
+export interface SearchResultDto {
+  documentId: string;
+  documentName: string;
+  folderName: string;
+  matches: SearchMatchDto[];
 }
 
 export interface ActiveLearningResultDto {

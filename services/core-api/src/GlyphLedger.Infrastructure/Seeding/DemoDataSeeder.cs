@@ -5,12 +5,13 @@ using GlyphLedger.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace GlyphLedger.Infrastructure.Seeding;
 
 /// <summary>
-/// Seeds the initial demo reviewer account, Sample Documents folder, and sample OCR documents on first startup.
+/// Creates the shared demo account with its sample documents on first startup, and can put it back to that state.
 /// </summary>
 public sealed class DemoDataSeeder(
     GlyphLedgerDbContext db,
@@ -18,8 +19,13 @@ public sealed class DemoDataSeeder(
     IFileStorageService fileStorage,
     IAiEngineClient aiClient,
     IConfiguration configuration,
+    IHostEnvironment environment,
+    DocumentProcessingQueue processingQueue,
     ILogger<DemoDataSeeder> logger)
 {
+    private const string DemoUsername = "demo";
+    private const string SampleFolderSlug = "sample-documents";
+
     private static readonly (string FileName, string LanguageHint)[] SampleFiles =
     [
         ("id-driver-license.png", "auto"),
@@ -28,7 +34,7 @@ public sealed class DemoDataSeeder(
         ("doc-serbian-enzynorm.png", "srp")
     ];
 
-    public async Task SeedAsync(string contentRootPath, CancellationToken ct)
+    public async Task SeedAsync(CancellationToken ct)
     {
         var rawEnabled = configuration["DemoSeed:Enabled"];
         var enabled = string.IsNullOrWhiteSpace(rawEnabled) || !bool.TryParse(rawEnabled, out var parsed) || parsed;
@@ -46,7 +52,7 @@ public sealed class DemoDataSeeder(
         var demoUser = new User
         {
             Id = Guid.NewGuid(),
-            Username = "demo",
+            Username = DemoUsername,
             Email = "demo@glyphledger.local",
             FirstName = "Demo",
             LastName = "Reviewer",
@@ -54,95 +60,120 @@ public sealed class DemoDataSeeder(
         };
         demoUser.PasswordHash = passwordHasher.HashPassword(demoUser, "Demo1234!");
 
+        db.Users.Add(demoUser);
+        await AddSampleFolderAsync(demoUser, ct);
+    }
+
+    /// <summary>
+    /// Deletes everything visitors left in the demo account, including what they taught the model, and starts it over.
+    /// The age of the sample folder tells when that last happened, so restarts do not postpone it.
+    /// </summary>
+    public async Task ResetIfOlderThanAsync(TimeSpan maxAge, CancellationToken ct)
+    {
+        var demoUser = await db.Users.SingleOrDefaultAsync(u => u.Username == DemoUsername, ct);
+        if (demoUser is null)
+        {
+            return;
+        }
+
+        var cutoff = DateTime.UtcNow - maxAge;
+        if (await db.Folders.AnyAsync(
+            f => f.CreatedByUserId == demoUser.Id && f.Slug == SampleFolderSlug && f.CreatedAtUtc > cutoff, ct))
+        {
+            return;
+        }
+
+        try
+        {
+            await aiClient.RemoveActiveLearningSamplesAsync(demoUser.Id.ToString(), ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogWarning(ex, "The demo reset is postponed because the AI engine is unavailable.");
+            return;
+        }
+
+        var folders = await db.Folders
+            .Where(f => f.CreatedByUserId == demoUser.Id)
+            .Include(f => f.Documents)
+            .ThenInclude(d => d.Pages)
+            .ToListAsync(ct);
+        db.Folders.RemoveRange(folders);
+        await db.SaveChangesAsync(ct);
+
+        foreach (var doc in folders.SelectMany(f => f.Documents))
+        {
+            try
+            {
+                await fileStorage.DeleteDocumentFilesAsync(
+                    doc.Id, doc.Pages.Select(p => p.ImageStoredPath).Append(doc.StoredFilePath), ct);
+            }
+            catch (IOException ex)
+            {
+                logger.LogWarning(ex, "Files of demo document {DocumentId} could not be deleted.", doc.Id);
+            }
+        }
+
+        await AddSampleFolderAsync(demoUser, ct);
+        logger.LogInformation("The demo account was reset.");
+    }
+
+    private async Task AddSampleFolderAsync(User demoUser, CancellationToken ct)
+    {
         var sampleFolder = new VirtualFolder
         {
             Id = Guid.NewGuid(),
             Name = "Sample Documents",
-            Slug = "sample-documents",
+            Slug = SampleFolderSlug,
             CreatedByUserId = demoUser.Id,
-            CreatedAtUtc = now
+            CreatedAtUtc = DateTime.UtcNow
         };
-
-        db.Users.Add(demoUser);
         db.Folders.Add(sampleFolder);
-        await db.SaveChangesAsync(ct);
 
-        var sampleDir = ResolveSampleDocumentsDirectory(contentRootPath);
+        var sampleDir = ResolveSampleDocumentsDirectory(environment.ContentRootPath);
         if (sampleDir is null)
         {
-            logger.LogInformation("DemoSeed sample documents directory not found; seeded demo user and folder only.");
-            return;
+            logger.LogInformation("The sample documents were not found; the demo account starts with an empty folder.");
         }
 
-        foreach (var (fileName, languageHint) in SampleFiles)
+        var documentIds = new List<Guid>();
+        foreach (var (fileName, languageHint) in sampleDir is null ? [] : SampleFiles)
         {
-            var filePath = Path.Combine(sampleDir, fileName);
+            var filePath = Path.Combine(sampleDir!, fileName);
             if (!File.Exists(filePath))
             {
                 continue;
             }
 
+            await using var stream = File.OpenRead(filePath);
+            var (isValid, error, mimeType) = fileStorage.ValidateUpload(fileName, null, stream.Length, stream);
+            if (!isValid)
+            {
+                logger.LogWarning("Skipping invalid demo sample {FileName}: {Error}", fileName, error);
+                continue;
+            }
+
+            stream.Position = 0;
             var docId = Guid.NewGuid();
-            string? storedPath = null;
-            List<string> savedPaths = [];
-
-            try
+            db.Documents.Add(new Document
             {
-                var fileInfo = new FileInfo(filePath);
-                await using var stream = File.OpenRead(filePath);
-                var (isValid, error, mimeType) = fileStorage.ValidateUpload(fileName, null, fileInfo.Length, stream);
-                if (!isValid)
-                {
-                    logger.LogWarning("Skipping invalid demo sample {FileName}: {Error}", fileName, error);
-                    continue;
-                }
-
-                var ext = Path.GetExtension(fileName).ToLowerInvariant();
-                storedPath = await fileStorage.SaveOriginalAsync(docId, ext, stream, ct);
-                savedPaths.Add(storedPath);
-
-                stream.Position = 0;
-                var aiResult = await aiClient.AnalyzeDocumentAsync(stream, fileName, languageHint, ct);
-
-                var doc = new Document
-                {
-                    Id = docId,
-                    FolderId = sampleFolder.Id,
-                    OriginalFileName = fileName,
-                    StoredFilePath = storedPath,
-                    MimeType = mimeType,
-                    FileSizeBytes = fileInfo.Length,
-                    LanguageHint = languageHint,
-                    UploadedByUserId = demoUser.Id,
-                    CreatedAtUtc = DateTime.UtcNow,
-                    UpdatedAtUtc = DateTime.UtcNow
-                };
-
-                var (pages, lines) = await DocumentPipelineMapper.BuildPagesAndApplyAnalysisAsync(
-                    doc, aiResult, storedPath, fileStorage, ct);
-                savedPaths.AddRange(pages.Select(p => p.ImageStoredPath));
-                doc.Pages = pages;
-                doc.Lines = lines;
-
-                db.Documents.Add(doc);
-                await db.SaveChangesAsync(ct);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or InvalidOperationException)
-            {
-                logger.LogWarning(ex, "DemoSeed could not analyze {FileName} via AI engine; continuing startup.", fileName);
-                if (savedPaths.Count > 0)
-                {
-                    try
-                    {
-                        await fileStorage.DeleteDocumentFilesAsync(docId, savedPaths, CancellationToken.None);
-                    }
-                    catch
-                    {
-                        // Best-effort cleanup
-                    }
-                }
-            }
+                Id = docId,
+                FolderId = sampleFolder.Id,
+                OriginalFileName = fileName,
+                StoredFilePath = await fileStorage.SaveOriginalAsync(docId, Path.GetExtension(fileName), stream, ct),
+                MimeType = mimeType,
+                FileSizeBytes = stream.Length,
+                LanguageHint = languageHint,
+                Status = DocumentStatus.Pending,
+                UploadedByUserId = demoUser.Id,
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+            documentIds.Add(docId);
         }
+
+        await db.SaveChangesAsync(ct);
+        documentIds.ForEach(processingQueue.Enqueue);
     }
 
     private string? ResolveSampleDocumentsDirectory(string contentRootPath)

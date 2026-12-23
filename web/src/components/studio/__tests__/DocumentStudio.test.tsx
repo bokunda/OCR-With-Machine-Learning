@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { InteractivePageCanvas } from '../InteractivePageCanvas';
 import { OcrLinesEditor } from '../OcrLinesEditor';
+import { ExtractedFieldsPanel } from '../ExtractedFieldsPanel';
 import { ClassificationCard } from '../ClassificationCard';
 import type { DocumentPageDto, OcrLineItemDto } from '../../../types/api';
 
@@ -12,6 +13,8 @@ const sampleLines: OcrLineItemDto[] = [
     pageNumber: 1,
     lineIndex: 0,
     text: 'DRIVER LICENSE',
+    originalText: 'DRIVER L1CENSE',
+    isReviewed: true,
     confidence: 0.94,
     x1: 0.1,
     y1: 0.08,
@@ -23,6 +26,8 @@ const sampleLines: OcrLineItemDto[] = [
     pageNumber: 1,
     lineIndex: 1,
     text: '<script>alert(1)</script>',
+    originalText: '<script>alert(1)</script>',
+    isReviewed: false,
     confidence: 0.52,
     x1: 0.1,
     y1: 0.22,
@@ -108,6 +113,36 @@ describe('Document Studio interactive components', () => {
     const row0 = screen.getByTestId('ocr-line-row-0');
     fireEvent.mouseEnter(row0);
     expect(box0).toHaveAttribute('data-highlighted', 'true');
+  });
+
+  it('shows what was read for corrected lines only', () => {
+    render(<StudioHarness />);
+    expect(screen.getByText('Read as: DRIVER L1CENSE')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Read as:/)).toHaveLength(1);
+  });
+
+  it('edits single-value fields, keeps the form open on failure, and undoes corrections', async () => {
+    const onSaveField = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    render(
+      <ExtractedFieldsPanel
+        extractedFields={{ full_name: 'Jhon', id_number: '1', dates_found: ['2020-01-01'] }}
+        correctedFields={['id_number']}
+        disabled={false}
+        onSaveField={onSaveField}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Edit Dates found' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Full name' }));
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'John' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument());
+    expect(onSaveField).toHaveBeenLastCalledWith('full_name', 'John');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(onSaveField).toHaveBeenLastCalledWith('id_number', null));
   });
 
   it('disables line inputs and save button and displays Locked by username when locked by another user', () => {

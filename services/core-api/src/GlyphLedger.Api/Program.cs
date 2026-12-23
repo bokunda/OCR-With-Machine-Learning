@@ -1,17 +1,21 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GlyphLedger.Api.Background;
 using GlyphLedger.Api.Hubs;
+using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
 using GlyphLedger.Infrastructure.Ai;
 using GlyphLedger.Infrastructure.Auth;
 using GlyphLedger.Infrastructure.Collaboration;
+using GlyphLedger.Infrastructure.Documents;
 using GlyphLedger.Infrastructure.Persistence;
 using GlyphLedger.Infrastructure.Seeding;
 using GlyphLedger.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -58,22 +62,14 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddDbContext<GlyphLedgerDbContext>((sp, options) =>
-{
-    var configuration = sp.GetRequiredService<IConfiguration>();
-    var dbProvider = configuration["Database:Provider"] ?? "Sqlite";
-    var connectionString = configuration["Database:ConnectionString"] ?? "Data Source=glyphledger.db";
-
-    if (dbProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase) ||
-        dbProvider.Equals("PostgreSQL", StringComparison.OrdinalIgnoreCase))
-    {
-        options.UseNpgsql(connectionString);
-    }
-    else
-    {
-        options.UseSqlite(connectionString);
-    }
-});
+builder.Services.AddDbContext<SqliteGlyphLedgerDbContext>((sp, options) =>
+    options.UseSqlite(sp.GetRequiredService<IConfiguration>()["Database:ConnectionString"] ?? "Data Source=glyphledger.db"));
+builder.Services.AddDbContext<PostgresGlyphLedgerDbContext>((sp, options) =>
+    options.UseNpgsql(sp.GetRequiredService<IConfiguration>()["Database:ConnectionString"]));
+builder.Services.AddScoped<GlyphLedgerDbContext>(sp =>
+    sp.GetRequiredService<IConfiguration>()["Database:Provider"]?.ToLowerInvariant() is "postgres" or "postgresql"
+        ? sp.GetRequiredService<PostgresGlyphLedgerDbContext>()
+        : sp.GetRequiredService<SqliteGlyphLedgerDbContext>());
 
 builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
@@ -95,7 +91,25 @@ builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
 builder.Services.AddSingleton<IFileStorageService, LocalFileStorageService>();
 builder.Services.AddSingleton<IDocumentLockTracker, InMemoryDocumentLockTracker>();
+builder.Services.AddSingleton<DocumentProcessingQueue>();
+builder.Services.AddScoped<DocumentProcessor>();
+builder.Services.AddScoped<DocumentTextService>();
 builder.Services.AddScoped<DemoDataSeeder>();
+builder.Services.AddHostedService<DocumentProcessingWorker>();
+builder.Services.AddHostedService<DemoResetWorker>();
+builder.Services.AddRequestLimits();
+
+// Behind nginx (and Caddy) every request comes from a private address; the visitor's own is in X-Forwarded-For.
+// Reading stops at the first public address, so a visitor cannot dodge limits by sending the header themselves.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+    options.ForwardLimit = null;
+    foreach (var range in new[] { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7" })
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(range));
+    }
+});
 
 builder.Services.AddHttpClient<IAiEngineClient, AiEngineHttpClient>((sp, client) =>
 {
@@ -154,19 +168,21 @@ if (autoCreate || seedEnabled)
     if (autoCreate)
     {
         var db = scope.ServiceProvider.GetRequiredService<GlyphLedgerDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        await DatabaseInitializer.MigrateAsync(db, CancellationToken.None);
     }
 
     if (seedEnabled)
     {
         var seeder = scope.ServiceProvider.GetRequiredService<DemoDataSeeder>();
-        await seeder.SeedAsync(app.Environment.ContentRootPath, CancellationToken.None);
+        await seeder.SeedAsync(CancellationToken.None);
     }
 }
 
+app.UseForwardedHeaders();
 app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();

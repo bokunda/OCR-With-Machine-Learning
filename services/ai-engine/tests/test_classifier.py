@@ -186,3 +186,20 @@ def test_active_learning_relabel_replaces_earlier_category(tmp_path: Path):
     lines = (tmp_path / "active_learning.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["category"] for line in lines] == ["IdCard"]
     assert _make_classifier(tmp_path).add_active_learning_sample(text, "IdCard").deduplicated is True
+
+
+def test_remove_active_learning_samples_forgets_only_one_source(tmp_path: Path):
+    clf = _make_classifier(tmp_path)
+    clf.add_active_learning_sample("visitor sample about nothing", "Form", source="demo")
+    clf.add_active_learning_sample("kept sample about something", "Document", source="user")
+    before = clf.get_metrics().model_version
+
+    metrics = clf.remove_active_learning_samples("demo")
+    assert metrics.active_learning_samples == 1
+    assert metrics.model_version != before
+    assert clf.remove_active_learning_samples("demo").model_version == metrics.model_version
+
+    # Forgotten samples stay forgotten after a restart and may be taught again.
+    reloaded = _make_classifier(tmp_path)
+    assert reloaded.add_active_learning_sample("kept sample about something", "Document").deduplicated is True
+    assert reloaded.add_active_learning_sample("visitor sample about nothing", "Form").accepted is True

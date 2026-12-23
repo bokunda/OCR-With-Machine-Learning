@@ -1,5 +1,5 @@
 import { Lock } from 'lucide-react';
-import { Confidence } from '../common/CategoryBadge';
+import { Confidence, REVIEW_THRESHOLD } from '../common/CategoryBadge';
 import type { OcrLineItemDto } from '../../types/api';
 
 interface OcrLinesEditorProps {
@@ -60,6 +60,7 @@ export function OcrLinesEditor({
         <ol>
           {lines.map((line) => {
             const isHighlighted = hoveredLineIndex === line.lineIndex;
+            const wasCorrected = line.text !== line.originalText;
             return (
               <li
                 key={line.id}
@@ -72,18 +73,29 @@ export function OcrLinesEditor({
                 <span className="w-12 shrink-0 pr-3 text-right font-mono text-xs text-soft">
                   {line.lineIndex + 1}
                 </span>
-                <input
-                  id={`ocr-line-${line.lineIndex}`}
-                  type="text"
-                  aria-label={`OCR line ${line.lineIndex + 1}`}
-                  value={editedTexts[line.id] ?? line.text}
-                  disabled={disabled}
-                  onChange={(e) => onChangeLine(line.id, e.target.value)}
-                  onFocus={() => onFocusLine?.(line.lineIndex)}
-                  onBlur={() => onFocusLine?.(null)}
-                  className="min-w-0 flex-1 self-stretch border-l-[6px] border-double border-margin bg-transparent px-4 py-2.5 font-mono text-sm outline-none disabled:cursor-not-allowed disabled:text-soft"
-                />
-                <Confidence value={line.confidence} />
+                <div className="flex min-w-0 flex-1 flex-col self-stretch border-l-[6px] border-double border-margin">
+                  <input
+                    id={`ocr-line-${line.lineIndex}`}
+                    type="text"
+                    aria-label={`OCR line ${line.lineIndex + 1}`}
+                    value={editedTexts[line.id] ?? line.text}
+                    disabled={disabled}
+                    onChange={(e) => onChangeLine(line.id, e.target.value)}
+                    onFocus={() => onFocusLine?.(line.lineIndex)}
+                    onBlur={() => onFocusLine?.(null)}
+                    className="w-full flex-1 bg-transparent px-4 py-2.5 font-mono text-sm outline-none disabled:cursor-not-allowed disabled:text-soft"
+                  />
+                  {wasCorrected && (
+                    <p className="px-4 pb-2 font-mono text-xs break-words text-soft">
+                      Read as: {line.originalText || 'nothing'}
+                    </p>
+                  )}
+                </div>
+                {line.isReviewed ? (
+                  <span className="w-14 font-mono text-xs text-good">Checked</span>
+                ) : (
+                  <Confidence value={line.confidence} good={REVIEW_THRESHOLD} />
+                )}
               </li>
             );
           })}

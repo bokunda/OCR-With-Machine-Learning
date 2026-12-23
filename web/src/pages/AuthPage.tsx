@@ -60,7 +60,7 @@ export function AuthPage() {
       } else {
         await register({ username, email, firstName, lastName, password });
       }
-      navigate('/workspace');
+      navigate('/review');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Authentication failed.');
     } finally {
@@ -73,7 +73,7 @@ export function AuthPage() {
     setError(null);
     try {
       await login({ usernameOrEmail: 'demo@glyphledger.local', password: 'Demo1234!' });
-      navigate('/workspace');
+      navigate('/review');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         try {
@@ -84,7 +84,7 @@ export function AuthPage() {
             lastName: 'Reviewer',
             password: 'Demo1234!',
           });
-          navigate('/workspace');
+          navigate('/review');
           return;
         } catch (regErr) {
           setError(

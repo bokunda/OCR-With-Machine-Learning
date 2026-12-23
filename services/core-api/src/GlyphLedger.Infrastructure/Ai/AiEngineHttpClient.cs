@@ -91,9 +91,10 @@ public sealed class AiEngineHttpClient(
         DocumentCategory category,
         bool hasFace,
         bool autoRetrain,
+        string source,
         CancellationToken ct)
     {
-        var request = new WireActiveLearningRequest(fullText, category.ToString(), hasFace, autoRetrain);
+        var request = new WireActiveLearningRequest(fullText, category.ToString(), hasFace, autoRetrain, source);
         var payload = await SendAsync<WireActiveLearningResult>(
             () => httpClient.PostAsJsonAsync("v1/active-learning/samples", request, WireJsonOptions, ct),
             "POST v1/active-learning/samples",
@@ -107,6 +108,12 @@ public sealed class AiEngineHttpClient(
             Retrained: payload.Retrained,
             ModelVersion: payload.ModelVersion);
     }
+
+    public async Task RemoveActiveLearningSamplesAsync(string source, CancellationToken ct) =>
+        await SendAsync<WireModelMetrics>(
+            () => httpClient.DeleteAsync($"v1/active-learning/samples?source={Uri.EscapeDataString(source)}", ct),
+            "DELETE v1/active-learning/samples",
+            ct);
 
     public async Task<ModelMetricsDto> GetMetricsAsync(CancellationToken ct)
     {
@@ -270,7 +277,8 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("text")] string Text,
         [property: JsonPropertyName("category")] string Category,
         [property: JsonPropertyName("has_face")] bool HasFace,
-        [property: JsonPropertyName("auto_retrain")] bool AutoRetrain);
+        [property: JsonPropertyName("auto_retrain")] bool AutoRetrain,
+        [property: JsonPropertyName("source")] string Source);
 
     private sealed record WireActiveLearningResult(
         [property: JsonPropertyName("accepted")] bool Accepted,

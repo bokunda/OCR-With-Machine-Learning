@@ -11,15 +11,18 @@ export function categoryLabel(category: string): string {
   return CATEGORY_LABELS[category as DocumentCategory] ?? category;
 }
 
-export function confidenceColor(confidence: number): string {
-  if (confidence >= 0.85) return 'var(--color-good)';
+/** Lines read with less than this wait for a person. Mirrors ReviewPolicy.ConfidenceThreshold. */
+export const REVIEW_THRESHOLD = 0.95;
+
+export function confidenceColor(confidence: number, good = 0.85): string {
+  if (confidence >= good) return 'var(--color-good)';
   if (confidence >= 0.6) return 'var(--color-fair)';
   return 'var(--color-poor)';
 }
 
 /** Percentage with a short bar beneath it, so weak readings stand out when scanning a column. */
-export function Confidence({ value }: { value: number }) {
-  const color = confidenceColor(value);
+export function Confidence({ value, good }: { value: number; good?: number }) {
+  const color = confidenceColor(value, good);
   return (
     <span className="inline-block w-14 font-mono text-xs tabular-nums" style={{ color }}>
       {(value * 100).toFixed(1)}%
