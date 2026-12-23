@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Amazon.S3;
 using GlyphLedger.Api.Background;
 using GlyphLedger.Api.Hubs;
 using GlyphLedger.Api.RateLimiting;
@@ -79,6 +80,11 @@ builder.Services.AddOptions<JwtOptions>()
     .ValidateOnStart();
 
 builder.Services.AddOptions<StorageOptions>()
+    .BindConfiguration(StorageOptions.SectionName)
+    .Validate(
+        opts => opts.Provider != StorageProvider.S3 || opts.S3.IsComplete,
+        "Storage:S3 needs Endpoint, Region, Bucket, AccessKey and SecretKey.")
+    .ValidateOnStart()
     .Configure<IConfiguration, IHostEnvironment>((options, configuration, env) =>
     {
         var configuredStorageRoot = configuration["Storage:RootPath"] ?? "storage";
@@ -89,7 +95,15 @@ builder.Services.AddOptions<StorageOptions>()
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
-builder.Services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+builder.Services.AddSingleton<LocalFileStorageService>();
+builder.Services.AddSingleton<IAmazonS3>(sp =>
+    S3FileStorageService.CreateClient(sp.GetRequiredService<IOptions<StorageOptions>>().Value.S3));
+builder.Services.AddSingleton<S3FileStorageService>();
+builder.Services.AddSingleton<IFileStorageService>(sp =>
+    sp.GetRequiredService<IOptions<StorageOptions>>().Value.Provider == StorageProvider.S3
+        ? sp.GetRequiredService<S3FileStorageService>()
+        : sp.GetRequiredService<LocalFileStorageService>());
+builder.Services.AddScoped<LocalFilesToS3Mover>();
 builder.Services.AddSingleton<IDocumentLockTracker, InMemoryDocumentLockTracker>();
 builder.Services.AddSingleton<DocumentProcessingQueue>();
 builder.Services.AddScoped<DocumentProcessor>();
@@ -169,6 +183,11 @@ if (autoCreate || seedEnabled)
     {
         var db = scope.ServiceProvider.GetRequiredService<GlyphLedgerDbContext>();
         await DatabaseInitializer.MigrateAsync(db, CancellationToken.None);
+    }
+
+    if (scope.ServiceProvider.GetRequiredService<IOptions<StorageOptions>>().Value.Provider == StorageProvider.S3)
+    {
+        await scope.ServiceProvider.GetRequiredService<LocalFilesToS3Mover>().MoveAsync(CancellationToken.None);
     }
 
     if (seedEnabled)

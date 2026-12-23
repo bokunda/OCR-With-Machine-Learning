@@ -50,6 +50,12 @@ services:
       Database__ConnectionString: Host=postgres;Port=5432;Database=${POSTGRES_DB:-glyphledger};Username=${POSTGRES_USER:-glyphledger};Password=${POSTGRES_PASSWORD:-glyphledger_dev_password}
       Database__AutoCreate: "true"
       Storage__RootPath: /app/storage
+      Storage__Provider: ${STORAGE_PROVIDER:-Local}
+      Storage__S3__Endpoint: ${S3_ENDPOINT:-}
+      Storage__S3__Region: ${S3_REGION:-}
+      Storage__S3__Bucket: ${S3_BUCKET:-}
+      Storage__S3__AccessKey: ${S3_ACCESS_KEY:-}
+      Storage__S3__SecretKey: ${S3_SECRET_KEY:-}
       AiEngine__BaseUrl: http://ai-engine:8000
       DemoSeed__Enabled: "true"
       DemoSeed__SampleDocumentsPath: /app/sample-documents

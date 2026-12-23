@@ -106,6 +106,7 @@ public sealed class DocumentProcessor(
         HttpRequestException { StatusCode: HttpStatusCode.BadRequest } =>
             "This file could not be read. It may be corrupt or password-protected.",
         FileNotFoundException => "The original file is missing, so it could not be read.",
+        IOException => "The file storage did not answer. Try reading it again in a moment.",
         _ => "The reading service did not answer. Try reading it again in a moment."
     };
 }
