@@ -73,7 +73,7 @@ export function ApiKeys() {
                 <span className="font-semibold">{key.name}</span>{' '}
                 <span className="font-mono text-sm text-soft">{key.prefix}…</span>
                 <span className="block text-sm text-soft">
-                  {t.integrations.created(day(key.createdAtUtc))}{' '}
+                  {t.integrations.created(day(key.createdAtUtc))}{', '}
                   {key.lastUsedAtUtc ? t.integrations.lastUsed(day(key.lastUsedAtUtc)) : t.integrations.neverUsed}
                 </span>
               </span>

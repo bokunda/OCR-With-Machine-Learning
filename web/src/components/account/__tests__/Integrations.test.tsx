@@ -46,6 +46,12 @@ describe('integrations', () => {
     expect(revoke).toHaveBeenCalledWith('k1');
   });
 
+  it('accepts an answer without a body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 202 })));
+    await expect(apiClient.testWebhook('w1')).resolves.toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it('says how each delivery went', async () => {
     vi.spyOn(apiClient, 'getWebhooks').mockResolvedValue([
       {

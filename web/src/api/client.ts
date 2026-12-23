@@ -250,7 +250,9 @@ async function requestJson<T>(
     return undefined as T;
   }
 
-  return (await res.json()) as T;
+  // Some accepted requests, such as a webhook test, answer without a body.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 /** Prefers the RFC 5987 `filename*` so names such as "lična karta" survive the download. */

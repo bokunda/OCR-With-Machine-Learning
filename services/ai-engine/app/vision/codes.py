@@ -158,6 +158,18 @@ def explain_code(text: str) -> CodeMeaning:
     return CodeMeaning()
 
 
+def outside_codes(faces: list[BoundingBox], codes: list[CodeDto]) -> list[BoundingBox]:
+    """Leaves out the "faces" that the detector sees in the pattern of a QR code."""
+
+    def overlaps(face: BoundingBox, code: BoundingBox) -> bool:
+        width = min(face.x2, code.x2) - max(face.x1, code.x1)
+        height = min(face.y2, code.y2) - max(face.y1, code.y1)
+        area = (face.x2 - face.x1) * (face.y2 - face.y1)
+        return width > 0 and height > 0 and width * height > 0.3 * area
+
+    return [face for face in faces if not any(overlaps(face, code.bbox) for code in codes)]
+
+
 def read_codes(bgr_image: np.ndarray) -> list[CodeDto]:
     """Every readable code on the page, from top to bottom."""
     height, width = bgr_image.shape[:2]

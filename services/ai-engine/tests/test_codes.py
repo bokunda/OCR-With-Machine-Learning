@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 import zxingcpp
 
-from app.vision.codes import account_is_valid, explain_code, format_account, read_codes, reference_is_valid
+from app.schemas import BoundingBox
+from app.vision.codes import account_is_valid, explain_code, format_account, outside_codes, read_codes, reference_is_valid
 
 IPS = (
     "K:PR|V:01|C:1|R:160000000012345654|N:Vodovod Primer\r\nTestna 1\r\nBeograd|I:RSD1234,50"
@@ -127,3 +128,11 @@ def test_barcode_format_is_named():
     [code] = read_codes(_page_with("5901234123457", zxingcpp.BarcodeFormat.EAN13))
     assert (code.text, code.kind) == ("5901234123457", "text")
     assert "EAN" in code.format
+
+
+def test_a_face_seen_in_a_code_is_left_out():
+    codes = read_codes(_page_with(IPS))
+    code = codes[0].bbox
+    in_code = BoundingBox(x1=code.x1 + 0.05, y1=code.y1 - 0.01, x2=code.x2, y2=code.y2 - 0.03)
+    portrait = BoundingBox(x1=0.1, y1=0.1, x2=0.3, y2=0.3)
+    assert outside_codes([in_code, portrait], codes) == [portrait]

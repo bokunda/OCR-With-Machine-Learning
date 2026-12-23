@@ -23,7 +23,7 @@ from app.schemas import (
     TextPage,
     TrainableCategory,
 )
-from app.vision.codes import read_codes
+from app.vision.codes import outside_codes, read_codes
 from app.vision.corners import find_page_corners
 from app.vision.face_detector import FaceDetector
 from app.vision.tables import find_tables
@@ -64,7 +64,8 @@ def _analyze_document_sync(
     for page_num, page_bgr in enumerate(pages_bgr, start=1):
         h, w = page_bgr.shape[:2]
         lines, ocr_engine_used = ocr_engine.extract_lines(page_bgr, language_hint=language_hint)
-        faces = face_detector.detect_faces(page_bgr)
+        codes = read_codes(page_bgr)
+        faces = outside_codes(face_detector.detect_faces(page_bgr), codes)
         rendered_png = encode_png_base64(page_bgr) if needs_png_export else None
         page_analyses.append(
             PageAnalysis(
@@ -74,7 +75,7 @@ def _analyze_document_sync(
                 rendered_png_base64=rendered_png,
                 lines=lines,
                 faces=faces,
-                codes=read_codes(page_bgr),
+                codes=codes,
                 tables=find_tables(page_bgr, lines),
             )
         )
