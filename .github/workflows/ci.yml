@@ -84,3 +84,40 @@ jobs:
 
       - name: Typecheck & build production bundle
         run: npm run build
+
+  deploy:
+    name: Deploy to glyphledger.bitcrafta.com
+    needs: [ai-engine, core-api, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'bokunda/glyphledger'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://glyphledger.bitcrafta.com
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions: {}
+    env:
+      HOST: glyphledger.bitcrafta.com
+      HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTt9MmgoiiOtw4in8qdvgaqMX6bz3DyzwL3+mTDOVps
+    steps:
+      # The key may only run scripts/server-deploy.sh on the server (docs/DEPLOYMENT.md, "Automatic deployment").
+      - name: Build and start this commit on the server
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/key"
+          echo "$HOST $HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          printf '%s\n%s\n' "$S3_ACCESS_KEY" "$S3_SECRET_KEY" |
+            ssh -T -i "$RUNNER_TEMP/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ServerAliveInterval=30 "root@$HOST" "$GITHUB_SHA"
+
+      - name: Check the live site
+        run: |
+          curl -fsS --retry 5 --retry-all-errors -o /dev/null "https://$HOST/"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://$HOST/api/folders")
+          test "$code" = 401 || { echo "The API answered $code instead of 401."; exit 1; }

@@ -80,6 +80,29 @@ You need a Linux server (4 GB RAM recommended, since images are built on it), Do
 
 5. **Check it:** `docker compose ps` should list five running services, and `https://your.domain.com` should show the sign-in page.
 
+### Automatic deployment
+
+Every push to `master` that passes CI is deployed to glyphledger.bitcrafta.com by the `deploy` job in `.github/workflows/ci.yml`. The images are built on the server, and the running version is replaced only after the build succeeds. In a fork, change the repository, host and host key in that job.
+
+GitHub's SSH key can do one thing on the server: run [`scripts/server-deploy.sh`](../scripts/server-deploy.sh) for a commit that is already on `master`. To set it up:
+
+1. Install the script as root. Repeat this when the script changes; deployments do not update it:
+
+   ```bash
+   install -m 755 scripts/server-deploy.sh /usr/local/bin/glyphledger-deploy
+   ```
+
+2. Create a key pair for GitHub, and put its public half in `/root/.ssh/authorized_keys` on one line, after `command="/usr/local/bin/glyphledger-deploy",restrict`.
+
+3. In the GitHub repository, create the environment `production`, limit it to the `master` branch, and add these environment secrets:
+
+   | Secret | Value |
+   | --- | --- |
+   | `DEPLOY_SSH_KEY` | The private half of that key |
+   | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Optional: turn on [object storage](#object-storage), once `S3_ENDPOINT`, `S3_REGION` and `S3_BUCKET` are in `.env` |
+
+The first deployment with S3 keys saves a copy of the database and files in `/var/backups/glyphledger`. Details of each deployment are in `/var/log/glyphledger-deploy.log` on the server, because GitHub's logs are public.
+
 ### Managed container platforms
 
 On Render, Railway, Fly.io and similar, create the services separately instead of using Compose:
