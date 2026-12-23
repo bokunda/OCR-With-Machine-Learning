@@ -243,3 +243,13 @@ def test_classify_active_learning_train_and_metrics_endpoints(client: TestClient
     assert metrics_data["model_version"] == "v2"
     assert metrics_data["macro_f1"] >= 0.85
     assert len(metrics_data["confusion_matrix"]) == 3
+
+
+def test_active_learning_samples_can_be_removed_by_source(client: TestClient):
+    sample = {"text": "a visitor confirmed this text", "category": "Form", "source": "demo"}
+    assert client.post("/v1/active-learning/samples", json=sample).json()["accepted"] is True
+
+    response = client.delete("/v1/active-learning/samples", params={"source": "demo"})
+    assert response.status_code == 200
+    assert response.json()["active_learning_samples"] == 0
+    assert client.delete("/v1/active-learning/samples").status_code == 422

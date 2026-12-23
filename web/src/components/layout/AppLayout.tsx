@@ -21,15 +21,22 @@ export function AppLayout() {
   return (
     <div className="flex min-h-screen flex-col lg:h-dvh">
       <header className="mx-auto flex shrink-0 w-full max-w-[1500px] flex-wrap items-center gap-x-4 gap-y-3 sm:gap-x-8 px-4 py-4 sm:px-8">
-        <Link to="/workspace" aria-label="GlyphLedger">
+        <Link to="/review" aria-label="GlyphLedger">
           <Wordmark className="text-2xl sm:text-3xl" />
         </Link>
-        <nav className="flex gap-4 sm:gap-6">
+        {/* On a phone the pages get a row of their own under the name. */}
+        <nav className="order-last flex w-full gap-5 sm:order-none sm:w-auto sm:gap-6">
+          <NavLink to="/review" className={navClass}>
+            Review
+          </NavLink>
           <NavLink to="/workspace" className={navClass}>
             Documents
           </NavLink>
           <NavLink to="/analytics" className={navClass}>
             Model
+          </NavLink>
+          <NavLink to="/search" className={navClass}>
+            Search
           </NavLink>
         </nav>
         <div className="ml-auto flex items-baseline gap-4">

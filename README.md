@@ -11,7 +11,7 @@
 
 **GlyphLedger** is a full-stack, local-CPU **Document AI, Interactive OCR, Collaborative Editing & Human-in-the-Loop Active Learning platform**.
 
-Users organize scanned images and multi-page PDFs into virtual folders, inspect confidence-colored OCR and face-detection bounding boxes side-by-side with recognized lines, acquire real-time WebSocket edit locks via **ASP.NET Core SignalR**, extract structured key-value fields (`ID Card`, `Form`, `Document`), and feed human-verified classifications back into a **SHA-256 deduplicated, versioned scikit-learn Active Learning pipeline** — with **zero paid external API keys required**.
+Users organize scanned images and multi-page PDFs into private or shared folders, work through a **review queue of the lines the OCR was least sure about**, inspect confidence-colored OCR and face-detection bounding boxes side-by-side with recognized lines, acquire real-time WebSocket edit locks via **ASP.NET Core SignalR**, extract structured key-value fields (`ID Card`, `Form`, `Document`), and feed human-verified classifications back into a **SHA-256 deduplicated, versioned scikit-learn Active Learning pipeline** — with **zero paid external API keys required**.
 
 > **Historical Context:** Originally created as a 2018 software engineering internship project (preserved intact on branch `legacy-2018` at commit `1053b81`), this repository has been completely re-architected from the ground up into a polyglot `.NET 10 + Python FastAPI + React 19` production reference architecture.
 
@@ -19,20 +19,26 @@ Users organize scanned images and multi-page PDFs into virtual folders, inspect 
 
 ## Screenshots
 
+**Review** — every line the OCR was unsure about, from all documents, least certain first. Compare it with the scan, press Enter, and the next one is there:
+
+![Review queue showing a misread signature next to its place on the scan](docs/screenshots/review.png)
+
 **Document Studio** — OCR boxes colored by confidence, detected faces, and an editable line list kept in sync. The yellow marker shows the same line on both sides:
 
 ![Document Studio showing a sample driver license with OCR and face boxes next to the recognized lines](docs/screenshots/document-studio.png)
 
-**Documents** — folders with the predicted type and confidence of every document:
+**Documents** — folders with the predicted type, confidence and lines still to check in every document:
 
 ![Workspace with four analyzed sample documents](docs/screenshots/workspace.png)
 
-**Model** — cross-validated accuracy, where the classifier goes wrong, and its version history:
+**Model** — cross-validated classification accuracy, where the classifier goes wrong, and the reading accuracy measured from people's corrections:
 
 ![Model page with the accuracy, a confusion matrix and per-class metrics](docs/screenshots/ml-analytics.png)
 
 <details>
-<summary><strong>Extracted fields</strong></summary>
+<summary><strong>Search and extracted fields</strong></summary>
+
+![Search for a word typed in Cyrillic finding a line printed in Latin script](docs/screenshots/search.png)
 
 ![Document number and dates extracted from the sample driver license](docs/screenshots/extracted-fields.png)
 
@@ -108,16 +114,19 @@ sequenceDiagram
 
     UI->>API: POST /api/documents (Image/PDF + FolderId + LanguageHint)
     API->>API: Validate Magic Bytes & Size (<= 20 MB), Store UUID Original
+    API-->>UI: 201 Created (Status Pending)
+    Note over API: Background worker takes the next document
     API->>AI: POST /v1/analyze (Multipart Stream + language_hint)
     AI->>AI: PyMuPDF PDF Render -> OpenCV Deskew/CLAHE -> Frontal Face Detection
     AI->>AI: RapidOCR / Tesseract Lines + Normalized [0..1] Bounding Boxes
     AI->>AI: Multimodal Fusion (Calibrated LinearSVC + Face/Layout Priors) + Field Extraction
     AI-->>API: Pages, Lines, FaceBoxes, Probabilities, Explainability, ExtractedFields
-    API->>DB: Persist Document, Pages, Normalized OcrLines & Metadata
-    API-->>UI: 201 Created (DocumentDetailDto)
+    API->>DB: Persist Pages, OcrLines (Original Text Kept) & Metadata
+    API-->>UI: SignalR DocumentUpdated (Status Ready or Failed)
 
     UI->>API: SignalR JoinDocument & POST /api/documents/{id}/lock
     API-->>UI: Broadcast LockUpdated & PresenceUpdated
+    UI->>API: GET /api/review, then POST /api/review/{lineId} (Confirm or Correct Unsure Lines)
     UI->>API: PUT /api/documents/{id}/lines (Human OCR Line Corrections)
     API->>AI: POST /v1/classify (Re-score Edited Text + Persisted HasFace)
     UI->>API: POST /api/documents/{id}/confirm-type (IdCard | Document | Form)
@@ -131,7 +140,13 @@ sequenceDiagram
 
 ### 1. Enterprise .NET 10 Clean Architecture & Real-Time Collaboration (`services/core-api`)
 - **Strict Layer Separation:** `GlyphLedger.Domain` (entities & enums with zero framework dependencies) → `GlyphLedger.Application` (DTO contracts & service interfaces) → `GlyphLedger.Infrastructure` (EF Core persistence, magic-byte `FileSignatureValidator`, PBKDF2/JWT auth, thread-safe `InMemoryDocumentLockTracker`, `AiEngineHttpClient`, `DemoDataSeeder`) → `GlyphLedger.Api` (REST controllers & SignalR `DocumentLockHub`).
-- **Real-Time Presence & Resilient Locking:** Supports both SignalR WebSocket presence/locking (`/hubs/documents`) and REST locking (`/api/documents/{id}/lock`) enforced uniformly on `PUT /lines`, `POST /reanalyze`, and `POST /confirm-type` (`409 Conflict` when locked by another user, automatic release on socket disconnect or 15-minute TTL expiry).
+- **Background Reading:** An upload is stored and answered at once; a worker reads the documents one by one, retries when the AI engine is away, and resumes unfinished documents after a restart because the queue is rebuilt from the database.
+- **Private Folders & Sharing:** Folders are visible to their owner and the people the owner adds. Every document, image, search, export and SignalR call goes through the same `AccessibleTo` filter, and anything else answers `404`.
+- **Review Queue & Honest Accuracy (`/api/review`):** Lines read with less than 95% confidence wait for a person. The original OCR text is kept beside each correction, so the reading accuracy is measured (edit distance) rather than assumed.
+- **Search in Any Script (`/api/search`):** Case, accents and Serbian Cyrillic/Latin are folded into one form, so `уживајте` finds `Uživajte` and opens it marked on the scan.
+- **Folder Export:** One row per document with every extracted (and hand-corrected) field, as CSV or Excel, with spreadsheet formulas neutralized.
+- **Safe to Host Publicly:** Rate limits on sign-in, registration, uploads and retraining, a demo account that resets itself, and EF Core migrations for both database providers.
+- **Real-Time Presence & Resilient Locking:** Supports both SignalR WebSocket presence/locking (`/hubs/documents`) and REST locking (`/api/documents/{id}/lock`) enforced uniformly on `PUT /lines`, `PUT /fields`, `POST /review/{lineId}`, `POST /reanalyze`, and `POST /confirm-type` (`409 Conflict` when locked by another user, automatic release on socket disconnect or 15-minute TTL expiry).
 - **Protected Media Streaming:** Page raster images (`/api/documents/{id}/pages/{pageNumber}/image`) remain protected behind JWT authentication while supporting controlled `?access_token=` bearer extraction scoped exclusively to `/api/documents` and `/hubs/documents`.
 
 ### 2. Local-CPU Python Document AI & Active Learning Engine (`services/ai-engine`)
@@ -141,8 +156,8 @@ sequenceDiagram
 - **Leak-Free Active Learning:** Normalizes submitted text and computes `SHA-256` content digests against all seed and active-learning samples so repeated confirmations never inflate cross-validation metrics.
 
 ### 3. Interactive React 19 SVG Document Studio & ML Analytics (`web`)
-- **Split-Screen SVG Bounding-Box Studio:** Renders normalized `[0..1]` OCR line overlays color-coded by recognition confidence (green `>= 85%`, amber `60–84%`, red `< 60%`) alongside dashed `Face` detection boxes, with zoom (`50%–300%`), `90°` rotation, multi-page navigation, and bidirectional hover/click synchronization with the line editor.
-- **ML Analytics & Model Versioning Dashboard (`/analytics`):** Visualizes active model version, `5-Fold CV Accuracy`, `Macro-F1`, dataset composition (`Seed` vs. `Active Learning`), a per-class precision/recall/F1 table, a `3x3` confusion matrix, version history, and one-click manual retraining.
+- **Split-Screen SVG Bounding-Box Studio:** Renders normalized `[0..1]` OCR line overlays color-coded by recognition confidence (green `>= 95%` or checked by a person, amber `60–94%`, red `< 60%`) alongside dashed `Face` detection boxes, with zoom (`50%–300%`), `90°` rotation, multi-page navigation, and bidirectional hover/click synchronization with the line editor.
+- **ML Analytics & Model Versioning Dashboard (`/analytics`):** Visualizes active model version, `5-Fold CV Accuracy`, `Macro-F1`, dataset composition (`Seed` vs. `Active Learning`), a per-class precision/recall/F1 table, a `3x3` confusion matrix, measured reading accuracy, version history, and one-click manual retraining.
 
 ---
 

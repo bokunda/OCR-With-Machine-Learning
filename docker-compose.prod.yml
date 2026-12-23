@@ -22,6 +22,7 @@ services:
     environment:
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
       DemoSeed__Enabled: ${DEMO_SEED_ENABLED:-true}
+      DemoSeed__ResetHours: ${DEMO_RESET_HOURS:-24}
 
   web:
     <<: *logging

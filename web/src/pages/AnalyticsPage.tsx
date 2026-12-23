@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client';
 import { categoryLabel } from '../components/common/CategoryBadge';
-import type { ModelMetricsDto } from '../types/api';
+import type { ModelMetricsDto, ReadingAccuracyDto } from '../types/api';
 
 function formatTimestamp(iso: string): string {
   const dt = new Date(iso);
@@ -14,6 +15,7 @@ const percent = (value: number, digits = 1) => `${(value * 100).toFixed(digits)}
 
 export function AnalyticsPage() {
   const [metrics, setMetrics] = useState<ModelMetricsDto | null>(null);
+  const [reading, setReading] = useState<ReadingAccuracyDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [retraining, setRetraining] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +40,12 @@ export function AnalyticsPage() {
 
   useEffect(() => {
     void loadMetrics();
+    apiClient
+      .getReadingAccuracy()
+      .then(setReading)
+      .catch(() => {
+        // The rest of the page does not depend on it.
+      });
   }, [loadMetrics]);
 
   const handleRetrain = async () => {
@@ -92,8 +100,8 @@ export function AnalyticsPage() {
               <h1 className="heading max-w-[14ch] text-5xl">of documents get the right type</h1>
               <p className="mt-4 max-w-[52ch] text-lg text-soft">
                 Model {metrics.modelVersion} sorted {correct} of {tested} documents correctly in 5-fold
-                cross-validation, always judged on documents left out of training. It says nothing about how
-                well the text itself was read.
+                cross-validation, always judged on documents left out of training. How well the text
+                itself was read is a separate question, answered below.
               </p>
               <button
                 type="button"
@@ -216,6 +224,8 @@ export function AnalyticsPage() {
             </section>
           </div>
 
+          {reading && <ReadingAccuracy reading={reading} />}
+
           <section className="mt-12">
             <h2 className="heading text-4xl">Model versions</h2>
             {metrics.history.length === 0 ? (
@@ -247,5 +257,31 @@ export function AnalyticsPage() {
         </>
       )}
     </div>
+  );
+}
+
+function ReadingAccuracy({ reading }: { reading: ReadingAccuracyDto }) {
+  const { checkedLines, correctedLines, characterAccuracy, waitingLines } = reading;
+  return (
+    <section className="mt-12 grid items-end gap-x-12 gap-y-4 border-t-2 border-ink pt-8 lg:grid-cols-[auto_1fr]">
+      {characterAccuracy !== null && (
+        <p className="heading text-[clamp(5rem,13vw,11rem)] tracking-tight">{percent(characterAccuracy)}</p>
+      )}
+      <div className="pb-3">
+        <h2 className="heading text-4xl">
+          {characterAccuracy === null ? 'Reading accuracy is not measured yet' : 'of characters were read right'}
+        </h2>
+        <p className="mt-3 max-w-[60ch] text-lg text-soft">
+          {characterAccuracy === null
+            ? 'It is measured by comparing what was read with what people confirm or correct. Check a few lines to get the first number.'
+            : `Measured on the ${checkedLines} ${checkedLines === 1 ? 'line' : 'lines'} people have checked in your documents, of which ${correctedLines} needed a correction. Those are mostly the lines the reader was unsure about, so this is a strict measure.`}
+        </p>
+        {waitingLines > 0 && (
+          <Link to="/review" className="btn mt-4">
+            Check {waitingLines} more {waitingLines === 1 ? 'line' : 'lines'}
+          </Link>
+        )}
+      </div>
+    </section>
   );
 }

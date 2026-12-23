@@ -22,6 +22,7 @@ public sealed class DocumentLockHub(
     public async Task JoinDocument(Guid documentId)
     {
         var (userId, username) = GetCallerIdentity();
+        await EnsureAccessAsync(documentId, userId);
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(documentId), Context.ConnectionAborted);
 
         var viewers = lockTracker.JoinDocument(documentId, Context.ConnectionId, userId, username);
@@ -48,6 +49,7 @@ public sealed class DocumentLockHub(
     public async Task<LockStateDto> AcquireLock(Guid documentId)
     {
         var (userId, username) = GetCallerIdentity();
+        await EnsureAccessAsync(documentId, userId);
         var (acquired, state) = lockTracker.TryAcquireLock(documentId, userId, username, Context.ConnectionId);
 
         if (acquired)
@@ -92,6 +94,14 @@ public sealed class DocumentLockHub(
         }
 
         await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task EnsureAccessAsync(Guid documentId, Guid userId)
+    {
+        if (!await db.Documents.AccessibleTo(userId).AnyAsync(d => d.Id == documentId, Context.ConnectionAborted))
+        {
+            throw new HubException("Document not found.");
+        }
     }
 
     private (Guid UserId, string Username) GetCallerIdentity()

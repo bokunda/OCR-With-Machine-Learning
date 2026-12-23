@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Mail;
 using System.Security.Claims;
+using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
@@ -9,6 +10,7 @@ using GlyphLedger.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -25,6 +27,7 @@ public class AuthController(
     private readonly JwtOptions _jwtOptions = jwtOptions.Value;
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicies.Register)]
     [AllowAnonymous]
     public async Task<ActionResult<AuthResponse>> Register(
         [FromBody] RegisterRequest request,
@@ -92,6 +95,7 @@ public class AuthController(
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
     [AllowAnonymous]
     public async Task<ActionResult<AuthResponse>> Login(
         [FromBody] LoginRequest request,

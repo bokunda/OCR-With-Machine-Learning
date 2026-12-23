@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Loader2, Lock } from 'lucide-react';
 import { flushSync } from 'react-dom';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client';
 import { categoryLabel } from '../components/common/CategoryBadge';
 import { ClassificationCard } from '../components/studio/ClassificationCard';
@@ -16,10 +16,13 @@ import type {
   DocumentDetailDto,
   LanguageHint,
 } from '../types/api';
+import { isBeingRead, READING_POLL_MS } from './documentStatus';
 import { buildLineTextMap, mergeUnsavedEdits } from './documentEdits';
 
 export function DocumentStudioPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const lineParam = searchParams.get('line'); // "page-index", from a search result or the review queue
   const { accessToken, user } = useAuth();
 
   const [doc, setDoc] = useState<DocumentDetailDto | null>(null);
@@ -79,7 +82,12 @@ export function DocumentStudioPage() {
       setDoc(detail);
       setEditedTexts(buildLineTextMap(detail));
       setReanalyzeHint((detail.languageHint as LanguageHint) || 'auto');
-      setCurrentPage(1);
+      const [page, lineIndex] = (lineParam ?? '').split('-').map(Number);
+      const hasLine = detail.pages.some(
+        (p) => p.pageNumber === page && p.lines.some((l) => l.lineIndex === lineIndex),
+      );
+      setCurrentPage(hasLine ? page : 1);
+      setFocusedLineIndex(hasLine ? lineIndex : null);
       setLockState({
         documentId: detail.id,
         isLocked: Boolean(detail.lockedByUserId),
@@ -92,11 +100,40 @@ export function DocumentStudioPage() {
     } finally {
       setLoading(false);
     }
-  }, [id, setLockState]);
+  }, [id, lineParam, setLockState]);
 
   useEffect(() => {
     void loadDocument();
   }, [loadDocument]);
+
+  // Beside the scan the transcript scrolls on its own; stacked on a phone, the scan stays in view instead.
+  useEffect(() => {
+    if (loading || !lineParam || !window.matchMedia?.('(min-width: 1024px)').matches) return;
+    document
+      .getElementById(`ocr-line-${lineParam.split('-')[1]}`)
+      ?.scrollIntoView({ block: 'center' });
+  }, [loading, lineParam]);
+
+  const beingRead = doc !== null && isBeingRead(doc.status);
+  const documentId = doc?.id;
+  useEffect(() => {
+    if (!beingRead || !documentId) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      apiClient
+        .getDocument(documentId)
+        .then((detail) => {
+          if (!cancelled && !isBeingRead(detail.status)) handleRemoteDocumentUpdated(detail);
+        })
+        .catch(() => {
+          // Try again on the next tick.
+        });
+    }, READING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [beingRead, documentId, handleRemoteDocumentUpdated]);
 
   const effectiveLock = useMemo(() => {
     if (lockState) return lockState;
@@ -116,7 +153,7 @@ export function DocumentStudioPage() {
   );
   const lockedByOtherUsername =
     isLocked && !isLockedByMe ? effectiveLock?.lockedByUsername || 'another user' : null;
-  const isReadOnly = Boolean(lockedByOtherUsername);
+  const isReadOnly = Boolean(lockedByOtherUsername) || beingRead;
 
   const activePage = useMemo(() => {
     if (!doc) return null;
@@ -255,8 +292,6 @@ export function DocumentStudioPage() {
       const updated = await apiClient.reanalyzeDocument(doc.id, reanalyzeHint);
       setDoc(updated);
       setEditedTexts(buildLineTextMap(updated));
-      setCurrentPage(1);
-      setBanner('The document was read again.');
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
@@ -287,6 +322,22 @@ export function DocumentStudioPage() {
       setError(err instanceof ApiError ? err.message : 'Failed to confirm document type.');
     } finally {
       setConfirming(false);
+    }
+  };
+
+  const handleSaveField = async (name: string, value: string | null): Promise<boolean> => {
+    if (!doc) return false;
+    setError(null);
+    setBanner(null);
+    try {
+      applyDocument(await apiClient.updateDocumentFields(doc.id, { [name]: value }));
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.lockState) {
+        setLockState(err.lockState);
+      }
+      setError(err instanceof ApiError ? err.message : 'Failed to save the field.');
+      return false;
     }
   };
 
@@ -335,12 +386,16 @@ export function DocumentStudioPage() {
     <div className="flex flex-1 flex-col lg:min-h-0">
       <header className="mx-auto flex w-full max-w-[1500px] flex-wrap items-end justify-between gap-x-8 gap-y-4 px-4 pt-2 pb-4 sm:px-8">
         <div className="min-w-0">
-          <Link to="/workspace" className="inline-flex items-center gap-1.5 text-soft hover:text-ink">
+          <Link
+            to={`/workspace?folder=${doc.folderId}`}
+            className="inline-flex items-center gap-1.5 text-soft hover:text-ink"
+          >
             <ArrowLeft className="h-4 w-4" />
             {doc.folderName || 'Documents'}
           </Link>
           <h1 className="heading mt-1 text-[clamp(2rem,4.5vw,3.5rem)] break-all">{doc.originalFileName}</h1>
           <p className="mt-1 text-soft">
+            {beingRead && 'The text is being read. '}
             {isLockedByMe
               ? 'You are editing. Nobody else can change this document.'
               : lockedByOtherUsername
@@ -352,7 +407,7 @@ export function DocumentStudioPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {!isLocked && (
+          {!isLocked && !beingRead && (
             <button
               type="button"
               disabled={locking}
@@ -404,8 +459,8 @@ export function DocumentStudioPage() {
               onClick={() => void handleReanalyze()}
               className="btn"
             >
-              {reanalyzing && <Loader2 className="h-4 w-4 animate-spin" />}
-              {reanalyzing ? 'Reading…' : 'Read again'}
+              {(reanalyzing || beingRead) && <Loader2 className="h-4 w-4 animate-spin" />}
+              {reanalyzing || beingRead ? 'Reading…' : 'Read again'}
             </button>
           </div>
 
@@ -442,13 +497,14 @@ export function DocumentStudioPage() {
         </div>
       </header>
 
-      {(error || banner) && (
+      {(error || banner || doc.errorMessage) && (
         <div className="mx-auto w-full max-w-[1500px] space-y-2 px-4 pb-4 sm:px-8">
           {error && (
             <p role="alert" className="notice notice-error">
               {error}
             </p>
           )}
+          {doc.errorMessage && <p className="notice notice-error">{doc.errorMessage}</p>}
           {banner && (
             <p role="status" className="notice">
               {banner}
@@ -468,6 +524,7 @@ export function DocumentStudioPage() {
             accessToken={accessToken}
             hoveredLineIndex={hoveredLineIndex ?? focusedLineIndex}
             onHoverLine={setHoveredLineIndex}
+            emptyMessage={beingRead ? 'Reading the document…' : undefined}
             onSelectLine={(lineIdx) => {
               flushSync(() => setActiveTab('lines'));
               const input = document.getElementById(`ocr-line-${lineIdx}`);
@@ -497,7 +554,10 @@ export function DocumentStudioPage() {
           </div>
 
           <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto">
-            {activeTab === 'lines' && (
+            {beingRead && doc.pages.length === 0 && (
+              <p className="px-6 py-10 text-soft">The text will appear here in a moment.</p>
+            )}
+            {activeTab === 'lines' && !(beingRead && doc.pages.length === 0) && (
               <OcrLinesEditor
                 lines={activePage?.lines ?? []}
                 editedTexts={editedTexts}
@@ -512,7 +572,14 @@ export function DocumentStudioPage() {
                 hasUnsavedChanges={hasUnsavedChanges}
               />
             )}
-            {activeTab === 'fields' && <ExtractedFieldsPanel extractedFields={doc.extractedFields} />}
+            {activeTab === 'fields' && (
+              <ExtractedFieldsPanel
+                extractedFields={doc.extractedFields}
+                correctedFields={doc.correctedFields}
+                disabled={isReadOnly}
+                onSaveField={handleSaveField}
+              />
+            )}
             {activeTab === 'type' && (
               <ClassificationCard
                 predictedType={doc.predictedType}

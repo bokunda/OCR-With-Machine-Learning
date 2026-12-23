@@ -28,7 +28,7 @@ using Microsoft.Extensions.Options;
 
 namespace GlyphLedger.Tests;
 
-public class DocumentsAndLockingTests
+public partial class DocumentsAndLockingTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -200,6 +200,7 @@ public class DocumentsAndLockingTests
 
         using var clientB = harness.CreateClient();
         var userB = await harness.RegisterOnClientAsync(clientB, "user_b", "b@glyphledger.local");
+        await harness.ShareAsync(folder.Id, "user_b");
 
         // User A locks document via REST
         var lockAResp = await harness.Client.PostAsync($"/api/documents/{doc.Id}/lock", null);
@@ -414,10 +415,13 @@ public class DocumentsAndLockingTests
             OcrEngineUsed: "tesseract");
 
         var reanResp = await harness.Client.PostAsJsonAsync($"/api/documents/{doc.Id}/reanalyze", new ReanalyzeDocumentRequest("srp"));
-        Assert.Equal(HttpStatusCode.OK, reanResp.StatusCode);
-        var reanalyzed = await reanResp.Content.ReadFromJsonAsync<DocumentDetailDto>(JsonOptions);
-        Assert.NotNull(reanalyzed);
-        Assert.Equal("REANALYZED TEXT", reanalyzed!.Pages[0].Lines[0].Text);
+        Assert.Equal(HttpStatusCode.Accepted, reanResp.StatusCode);
+        var queued = await reanResp.Content.ReadFromJsonAsync<DocumentDetailDto>(JsonOptions);
+        Assert.Equal(DocumentStatus.Pending, queued!.Status);
+        Assert.Equal("DRIVER LICENSE", queued.Pages[0].Lines[0].Text);
+
+        var reanalyzed = await harness.WaitUntilReadAsync(doc.Id);
+        Assert.Equal("REANALYZED TEXT", reanalyzed.Pages[0].Lines[0].Text);
         Assert.Equal(DocumentCategory.Document, reanalyzed.PredictedType);
         Assert.True(reanalyzed.IsConfirmed);
         Assert.Equal(DocumentCategory.Form, reanalyzed.ConfirmedType);
@@ -443,6 +447,7 @@ public class DocumentsAndLockingTests
                         ["Database:ConnectionString"] = $"Data Source={dbPath}",
                         ["Database:AutoCreate"] = "true",
                         ["Jwt:SigningKey"] = "GlyphLedger-Super-Secret-Test-Signing-Key-2026-AtLeast32Chars!",
+                        ["Processing:RetryDelaySeconds"] = "0",
                         ["DemoSeed:Enabled"] = "false"
                     });
                 });
@@ -856,10 +861,11 @@ public class DocumentsAndLockingTests
         Assert.Equal(DocumentCategory.Form, classified.Classification.PredictedCategory);
         Assert.Contains("\"has_face\":false", requests[1].Body);
 
-        var al = await client.AddActiveLearningSampleAsync("form text", DocumentCategory.Form, true, true, CancellationToken.None);
+        var al = await client.AddActiveLearningSampleAsync("form text", DocumentCategory.Form, true, true, "user-1", CancellationToken.None);
         Assert.True(al.Retrained);
         Assert.Equal("v2", al.ModelVersion);
         Assert.Contains("\"auto_retrain\":true", requests[2].Body);
+        Assert.Contains("\"source\":\"user-1\"", requests[2].Body);
 
         var metrics = await client.GetMetricsAsync(CancellationToken.None);
         Assert.Equal(0.95, metrics.MacroF1);
@@ -889,7 +895,7 @@ public class DocumentsAndLockingTests
     }
 
     [Fact]
-    public async Task Upload_FileRejectedByAiEngine_Returns400_AndBatchLeavesNothingBehind()
+    public async Task Upload_UnreadableFileFails_WithoutAffectingTheRestOfTheBatch()
     {
         await using var harness = await TestHarness.CreateAsync();
         await harness.RegisterAndAuthenticateAsync("batch_user", "batch@glyphledger.local");
@@ -902,19 +908,19 @@ public class DocumentsAndLockingTests
         form.Add(new StringContent(folder.Id.ToString()), "folderId");
         form.Add(new ByteArrayContent(ValidPngHeader), "files", "good.png");
         form.Add(new ByteArrayContent(ValidPdfHeader), "files", "locked.pdf");
-
         var resp = await harness.Client.PostAsync("/api/documents", form);
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-        Assert.Contains("locked.pdf", await resp.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
 
-        using var scope = harness.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<GlyphLedgerDbContext>();
-        Assert.Equal(0, await db.Documents.CountAsync());
-        Assert.Empty(Directory.GetFiles(harness.StorageRoot, "*", SearchOption.AllDirectories));
+        var docs = await resp.Content.ReadFromJsonAsync<List<DocumentDetailDto>>(JsonOptions);
+        var good = await harness.WaitUntilReadAsync(docs!.Single(d => d.OriginalFileName == "good.png").Id);
+        var locked = await harness.WaitUntilReadAsync(docs!.Single(d => d.OriginalFileName == "locked.pdf").Id);
+        Assert.Equal(DocumentStatus.Ready, good.Status);
+        Assert.Equal(DocumentStatus.Failed, locked.Status);
+        Assert.Contains("password-protected", locked.ErrorMessage);
     }
 
     [Fact]
-    public async Task Upload_AiEngineOffline_Returns502_AndOverlongHintReturns400()
+    public async Task Upload_AiEngineOffline_FailsAfterRetries_ThenReadingAgainRecovers()
     {
         await using var harness = await TestHarness.CreateAsync();
         await harness.RegisterAndAuthenticateAsync("offline_user", "offline@glyphledger.local");
@@ -923,9 +929,30 @@ public class DocumentsAndLockingTests
         var hintResp = await harness.UploadAsync(folder.Id, "a.png", "image/png", ValidPngHeader, new string('x', 33));
         Assert.Equal(HttpStatusCode.BadRequest, hintResp.StatusCode);
 
-        harness.FakeAi.ThrowOnAnalyze = true;
-        var offlineResp = await harness.UploadAsync(folder.Id, "a.png", "image/png", ValidPngHeader);
-        Assert.Equal(HttpStatusCode.BadGateway, offlineResp.StatusCode);
+        var attempts = 0;
+        harness.FakeAi.AnalyzeFailure = _ =>
+        {
+            attempts++;
+            return new HttpRequestException("offline");
+        };
+        var upload = await harness.UploadAsync(folder.Id, "a.png", "image/png", ValidPngHeader);
+        var failed = Assert.Single((await upload.Content.ReadFromJsonAsync<List<DocumentDetailDto>>(JsonOptions))!);
+        Assert.Equal(DocumentStatus.Failed, failed.Status);
+        Assert.Equal(3, attempts);
+
+        harness.FakeAi.AnalyzeFailure = null;
+        await harness.Client.PostAsync($"/api/documents/{failed.Id}/reanalyze", null);
+        var recovered = await harness.WaitUntilReadAsync(failed.Id);
+        Assert.Equal(DocumentStatus.Ready, recovered.Status);
+        Assert.Null(recovered.ErrorMessage);
+
+        // A later failure must not take away text that was already read.
+        harness.FakeAi.AnalyzeFailure = _ => new HttpRequestException("offline");
+        await harness.Client.PostAsync($"/api/documents/{failed.Id}/reanalyze", null);
+        var kept = await harness.WaitUntilReadAsync(failed.Id);
+        Assert.Equal(DocumentStatus.Ready, kept.Status);
+        Assert.NotNull(kept.ErrorMessage);
+        Assert.Single(kept.Pages[0].Lines);
     }
 
     [Fact]
@@ -940,13 +967,21 @@ public class DocumentsAndLockingTests
 
         using var clientB = harness.CreateClient();
         await harness.RegisterOnClientAsync(clientB, "other_b", "other_b@glyphledger.local");
+        await harness.ShareAsync(folder.Id, "other_b");
         Assert.Equal(HttpStatusCode.Conflict, (await clientB.DeleteAsync($"/api/documents/{doc.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await clientB.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await clientB.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
+
+        // The owner cannot delete the folder from under someone who is editing in it.
+        await harness.Client.PostAsync($"/api/documents/{doc.Id}/unlock", null);
+        await clientB.PostAsync($"/api/documents/{doc.Id}/lock", null);
+        Assert.Equal(HttpStatusCode.Conflict, (await harness.Client.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
+        await clientB.PostAsync($"/api/documents/{doc.Id}/unlock", null);
+        await harness.Client.PostAsync($"/api/documents/{doc.Id}/lock", null);
 
         // The lock holder may delete, which also drops the lock.
         Assert.Equal(HttpStatusCode.NoContent, (await harness.Client.DeleteAsync($"/api/documents/{doc.Id}")).StatusCode);
         Assert.False(harness.Services.GetRequiredService<IDocumentLockTracker>().GetLockState(doc.Id).IsLocked);
-        Assert.Equal(HttpStatusCode.NoContent, (await clientB.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await harness.Client.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
     }
 
     [Fact]
@@ -1017,7 +1052,7 @@ public class DocumentsAndLockingTests
         }
     }
 
-    private sealed class TestHarness : IAsyncDisposable
+    internal sealed class TestHarness : IAsyncDisposable
     {
         private readonly WebApplicationFactory<Program> _factory;
         private readonly string _dbPath;
@@ -1062,6 +1097,7 @@ public class DocumentsAndLockingTests
                         ["Jwt:AccessTokenMinutes"] = "15",
                         ["Jwt:RefreshTokenDays"] = "7",
                         ["Storage:RootPath"] = storageRoot,
+                        ["Processing:RetryDelaySeconds"] = "0",
                         ["DemoSeed:Enabled"] = "false"
                     });
                 });
@@ -1116,7 +1152,45 @@ public class DocumentsAndLockingTests
             var fileContent = new ByteArrayContent(bytes);
             fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
             form.Add(fileContent, "files", fileName);
-            return await Client.PostAsync("/api/documents", form);
+            var response = await Client.PostAsync("/api/documents", form);
+            if (response.StatusCode != HttpStatusCode.Created)
+            {
+                return response;
+            }
+
+            // Reading happens in the background; hand tests the documents as they look once it is done.
+            var created = await response.Content.ReadFromJsonAsync<List<DocumentDetailDto>>(JsonOptions);
+            var ready = new List<DocumentDetailDto>();
+            foreach (var doc in created!)
+            {
+                Assert.Equal(DocumentStatus.Pending, doc.Status);
+                ready.Add(await WaitUntilReadAsync(doc.Id));
+            }
+
+            response.Content = JsonContent.Create(ready, options: JsonOptions);
+            return response;
+        }
+
+        public async Task<DocumentDetailDto> WaitUntilReadAsync(Guid documentId)
+        {
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                var doc = await Client.GetFromJsonAsync<DocumentDetailDto>($"/api/documents/{documentId}", JsonOptions);
+                if (doc!.Status is DocumentStatus.Ready or DocumentStatus.Failed)
+                {
+                    return doc;
+                }
+
+                await Task.Delay(50);
+            }
+
+            throw new TimeoutException($"Document {documentId} was not read in time.");
+        }
+
+        public async Task ShareAsync(Guid folderId, string username)
+        {
+            var response = await Client.PostAsJsonAsync($"/api/folders/{folderId}/members", new AddFolderMemberRequest(username));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
         public async ValueTask DisposeAsync()
@@ -1129,7 +1203,7 @@ public class DocumentsAndLockingTests
         }
     }
 
-    private sealed class FakeAiEngineClient : IAiEngineClient
+    internal sealed class FakeAiEngineClient : IAiEngineClient
     {
         public bool ThrowOnAnalyze { get; set; }
         public Func<string, Exception?>? AnalyzeFailure { get; set; }
@@ -1190,7 +1264,7 @@ public class DocumentsAndLockingTests
         }
 
         public Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(
-            string fullText, DocumentCategory category, bool hasFace, bool autoRetrain, CancellationToken ct)
+            string fullText, DocumentCategory category, bool hasFace, bool autoRetrain, string source, CancellationToken ct)
         {
             LastActiveLearningCategory = category;
             LastActiveLearningHasFace = hasFace;
@@ -1201,6 +1275,14 @@ public class DocumentsAndLockingTests
                 TotalActiveSamples: 1,
                 Retrained: false,
                 ModelVersion: "v1"));
+        }
+
+        public List<string> RemovedSampleSources { get; } = [];
+
+        public Task RemoveActiveLearningSamplesAsync(string source, CancellationToken ct)
+        {
+            RemovedSampleSources.Add(source);
+            return Task.CompletedTask;
         }
 
         public Task<ModelMetricsDto> GetMetricsAsync(CancellationToken ct) =>

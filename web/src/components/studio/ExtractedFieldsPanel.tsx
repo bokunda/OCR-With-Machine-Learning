@@ -1,5 +1,11 @@
+import { useState, type FormEvent } from 'react';
+
 interface ExtractedFieldsPanelProps {
   extractedFields: Record<string, unknown>;
+  correctedFields: string[];
+  disabled: boolean;
+  /** Saves a new value, or goes back to the extracted one when given null. Resolves to false on failure. */
+  onSaveField: (name: string, value: string | null) => Promise<boolean>;
 }
 
 function formatFieldLabel(key: string): string {
@@ -55,8 +61,23 @@ function FieldValue({ value }: { value: unknown }) {
   return <span className="font-mono text-base break-words">{String(value)}</span>;
 }
 
-export function ExtractedFieldsPanel({ extractedFields }: ExtractedFieldsPanelProps) {
+export function ExtractedFieldsPanel({
+  extractedFields,
+  correctedFields,
+  disabled,
+  onSaveField,
+}: ExtractedFieldsPanelProps) {
+  const [editing, setEditing] = useState<{ name: string; value: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const entries = Object.entries(extractedFields ?? {});
+
+  const save = async (name: string, value: string | null) => {
+    setSaving(true);
+    if (await onSaveField(name, value)) {
+      setEditing(null);
+    }
+    setSaving(false);
+  };
 
   if (entries.length === 0) {
     return <p className="px-6 py-10 text-soft">No fields were found in this document.</p>;
@@ -64,17 +85,79 @@ export function ExtractedFieldsPanel({ extractedFields }: ExtractedFieldsPanelPr
 
   return (
     <dl>
-      {entries.map(([key, value]) => (
-        <div
-          key={key}
-          className="grid gap-x-4 border-b border-rule px-4 py-3 sm:grid-cols-[11rem_1fr] sm:px-6"
-        >
-          <dt className="font-semibold text-soft">{formatFieldLabel(key)}</dt>
-          <dd className="min-w-0">
-            <FieldValue value={value} />
-          </dd>
-        </div>
-      ))}
+      {entries.map(([key, value]) => {
+        const label = formatFieldLabel(key);
+        // Lists and groups follow the text; only single values can be corrected here.
+        const isEditable = value === null || typeof value === 'string';
+        const isCorrected = correctedFields.includes(key);
+        return (
+          <div
+            key={key}
+            className="grid gap-x-4 border-b border-rule px-4 py-3 sm:grid-cols-[11rem_1fr] sm:px-6"
+          >
+            <dt className="font-semibold text-soft">{label}</dt>
+            <dd className="min-w-0">
+              {editing?.name === key ? (
+                <form
+                  onSubmit={(e: FormEvent) => {
+                    e.preventDefault();
+                    void save(key, editing.value);
+                  }}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                >
+                  <input
+                    type="text"
+                    aria-label={label}
+                    autoFocus
+                    maxLength={500}
+                    value={editing.value}
+                    readOnly={saving}
+                    onChange={(e) => setEditing({ name: key, value: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Escape' && setEditing(null)}
+                    className="field min-w-40 flex-1 font-mono text-base"
+                  />
+                  <button type="submit" disabled={saving || disabled} className="link">
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
+                  <button type="button" onClick={() => setEditing(null)} className="link text-soft">
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <div className="flex items-baseline justify-between gap-4">
+                  <div className="min-w-0">
+                    <FieldValue value={value} />
+                    {isCorrected && (
+                      <p className="text-sm text-soft">
+                        Corrected by hand.{' '}
+                        <button
+                          type="button"
+                          disabled={disabled || saving}
+                          onClick={() => void save(key, null)}
+                          className="link"
+                        >
+                          Undo
+                        </button>
+                      </p>
+                    )}
+                  </div>
+                  {isEditable && (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-label={`Edit ${label}`}
+                      onClick={() => setEditing({ name: key, value: value ?? '' })}
+                      className="link text-soft"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+              )}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }

@@ -25,6 +25,9 @@ public class Document
     public string ExplainabilityJson { get; set; } = "{}";
     public string ExtractedFieldsJson { get; set; } = "{}";
 
+    /// <summary>Field values a person typed over the extracted ones. Kept apart because extraction reruns on every edit.</summary>
+    public string FieldCorrectionsJson { get; set; } = "{}";
+
     public DocumentCategory? ConfirmedType { get; set; }
     public bool IsConfirmed { get; set; }
     public string ModelVersion { get; set; } = "v1";

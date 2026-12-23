@@ -3,14 +3,41 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GlyphLedger.Infrastructure.Persistence;
 
-public class GlyphLedgerDbContext(DbContextOptions<GlyphLedgerDbContext> options) : DbContext(options)
+/// <summary>
+/// The application's data model. Column types differ per database, so each provider has its own subclass with its own migrations.
+/// </summary>
+public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<VirtualFolder> Folders => Set<VirtualFolder>();
+    public DbSet<FolderMember> FolderMembers => Set<FolderMember>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentPage> DocumentPages => Set<DocumentPage>();
     public DbSet<OcrLine> OcrLines => Set<OcrLine>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        UpdateSearchText();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        UpdateSearchText();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void UpdateSearchText()
+    {
+        foreach (var entry in ChangeTracker.Entries<OcrLine>())
+        {
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                entry.Entity.SearchText = SearchNormalizer.Normalize(entry.Entity.Text);
+            }
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -54,11 +81,25 @@ public class GlyphLedgerDbContext(DbContextOptions<GlyphLedgerDbContext> options
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(80);
             entity.Property(e => e.Slug).IsRequired().HasMaxLength(100);
-            entity.HasIndex(e => e.Slug).IsUnique();
+            entity.HasIndex(e => new { e.CreatedByUserId, e.Slug }).IsUnique();
 
             entity.HasMany(e => e.Documents)
                 .WithOne(d => d.Folder)
                 .HasForeignKey(d => d.FolderId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<FolderMember>(entity =>
+        {
+            entity.HasKey(e => new { e.FolderId, e.UserId });
+            entity.HasIndex(e => e.UserId);
+            entity.HasOne(e => e.Folder)
+                .WithMany(f => f.Members)
+                .HasForeignKey(e => e.FolderId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -76,6 +117,7 @@ public class GlyphLedgerDbContext(DbContextOptions<GlyphLedgerDbContext> options
             entity.Property(e => e.ProbabilitiesJson).IsRequired();
             entity.Property(e => e.ExplainabilityJson).IsRequired();
             entity.Property(e => e.ExtractedFieldsJson).IsRequired();
+            entity.Property(e => e.FieldCorrectionsJson).IsRequired().HasDefaultValue("{}");
 
             entity.HasIndex(e => new { e.FolderId, e.CreatedAtUtc });
 
@@ -102,6 +144,9 @@ public class GlyphLedgerDbContext(DbContextOptions<GlyphLedgerDbContext> options
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Text).IsRequired();
+            entity.Property(e => e.OriginalText).IsRequired();
+            entity.Property(e => e.SearchText).IsRequired();
+            entity.HasIndex(e => new { e.IsReviewed, e.Confidence });
             entity.HasIndex(e => new { e.DocumentId, e.PageNumber, e.LineIndex });
         });
 

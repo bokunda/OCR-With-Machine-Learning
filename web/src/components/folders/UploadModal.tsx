@@ -58,7 +58,7 @@ export function UploadModal({
 
   const handleSubmit = async () => {
     if (files.length === 0) {
-      setError('Select at least one image or PDF file to analyze.');
+      setError('Select at least one image or PDF file to upload.');
       return;
     }
 
@@ -67,7 +67,7 @@ export function UploadModal({
     const failed: File[] = [];
     const messages: string[] = [];
 
-    // One request per file: a bad file cannot sink the others, and OCR time stays per-request.
+    // One request per file: a bad file cannot sink the others, and progress is visible.
     for (const [index, file] of files.entries()) {
       setProgress({ current: index + 1, total: files.length });
       try {
@@ -204,7 +204,7 @@ export function UploadModal({
             {uploading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Reading {progress.current} of {progress.total}…
+                Uploading {progress.current} of {progress.total}…
               </>
             ) : files.length === 0 ? (
               'Upload'

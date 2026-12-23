@@ -14,6 +14,8 @@ public record OcrLineItemDto(
     int PageNumber,
     int LineIndex,
     string Text,
+    string OriginalText,
+    bool IsReviewed,
     double Confidence,
     double X1,
     double Y1,
@@ -44,7 +46,8 @@ public record DocumentSummaryDto(
     Guid? LockedByUserId,
     string? LockedByUsername,
     string UploadedByUsername,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    int LinesToReview);
 
 public record DocumentDetailDto(
     Guid Id,
@@ -67,6 +70,7 @@ public record DocumentDetailDto(
     bool IsConfirmed,
     string ModelVersion,
     JsonElement ExtractedFields,
+    IReadOnlyList<string> CorrectedFields,
     Guid? LockedByUserId,
     string? LockedByUsername,
     DateTime? LockAcquiredAtUtc,
@@ -78,6 +82,9 @@ public record DocumentDetailDto(
 public record UpdateLineItemDto(Guid Id, string Text);
 
 public record UpdateDocumentLinesRequest(IReadOnlyList<UpdateLineItemDto> Lines);
+
+/// <summary>New values by field name; null goes back to the extracted value.</summary>
+public record UpdateFieldsRequest(Dictionary<string, string?> Fields);
 
 public record ConfirmDocumentTypeRequest(DocumentCategory ConfirmedType);
 

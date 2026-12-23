@@ -340,12 +340,25 @@ class DocumentClassifier:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
         tmp_path.replace(self.active_learning_path)
 
+    def remove_active_learning_samples(self, source: str) -> ModelMetrics:
+        """Forget every sample one source confirmed, and retrain without them if there were any."""
+        with self._lock:
+            removed = [r for r in self._active_samples if r.get("source") == source]
+            if not removed:
+                return self.get_metrics()
+
+            self._active_samples = [r for r in self._active_samples if r.get("source") != source]
+            self._known_hashes -= {r["content_hash"] for r in removed}
+            self._rewrite_active_samples()
+            return self.train_and_evaluate()
+
     def add_active_learning_sample(
         self,
         raw_text: str,
         category: TrainableCategory,
         has_face: bool = False,
         auto_retrain: bool = True,
+        source: str = "",
     ) -> ActiveLearningSampleResult:
         """Store a deduplicated (or relabeled) sample in active_learning_path and retrain periodically."""
         with self._lock:
@@ -396,6 +409,7 @@ class DocumentClassifier:
                 "category": category,
                 "has_face": has_face,
                 "content_hash": h,
+                "source": source,
                 "created_at_utc": datetime.now(timezone.utc).isoformat(),
             }
             self.active_learning_path.parent.mkdir(parents=True, exist_ok=True)

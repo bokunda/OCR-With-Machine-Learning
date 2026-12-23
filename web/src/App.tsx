@@ -5,6 +5,8 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { DocumentStudioPage } from './pages/DocumentStudioPage';
+import { ReviewPage } from './pages/ReviewPage';
+import { SearchPage } from './pages/SearchPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -18,7 +20,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 function PublicOnlyRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
   if (isAuthenticated) {
-    return <Navigate to="/workspace" replace />;
+    return <Navigate to="/review" replace />;
   }
   return <>{children}</>;
 }
@@ -43,11 +45,13 @@ export function App() {
               </ProtectedRoute>
             }
           >
+            <Route path="/review" element={<ReviewPage />} />
+            <Route path="/search" element={<SearchPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
             <Route path="/documents/:id" element={<DocumentStudioPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
           </Route>
-          <Route path="*" element={<Navigate to="/workspace" replace />} />
+          <Route path="*" element={<Navigate to="/review" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

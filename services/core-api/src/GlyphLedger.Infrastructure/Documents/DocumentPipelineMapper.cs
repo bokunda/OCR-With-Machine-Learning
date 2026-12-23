@@ -68,6 +68,7 @@ public static class DocumentPipelineMapper
                     PageNumber = pageResult.PageNumber,
                     LineIndex = lineResult.LineIndex,
                     Text = lineResult.Text,
+                    OriginalText = lineResult.Text,
                     Confidence = lineResult.Confidence,
                     X1 = lineResult.Bbox.X1,
                     Y1 = lineResult.Bbox.Y1,
@@ -101,7 +102,7 @@ public static class DocumentPipelineMapper
         doc.ModelVersion = string.IsNullOrWhiteSpace(classification.ModelVersion) ? "v1" : classification.ModelVersion;
     }
 
-    public static DocumentSummaryDto ToSummaryDto(Document doc, IDocumentLockTracker lockTracker)
+    public static DocumentSummaryDto ToSummaryDto(Document doc, IDocumentLockTracker lockTracker, int linesToReview)
     {
         var lockState = lockTracker.GetLockState(doc.Id);
         return new DocumentSummaryDto(
@@ -120,7 +121,8 @@ public static class DocumentPipelineMapper
             LockedByUserId: lockState.LockedByUserId,
             LockedByUsername: lockState.LockedByUsername,
             UploadedByUsername: doc.UploadedByUser?.Username ?? string.Empty,
-            CreatedAtUtc: doc.CreatedAtUtc);
+            CreatedAtUtc: doc.CreatedAtUtc,
+            LinesToReview: linesToReview);
     }
 
     public static DocumentDetailDto ToDetailDto(Document doc, IDocumentLockTracker lockTracker)
@@ -135,7 +137,7 @@ public static class DocumentPipelineMapper
             doc.ExplainabilityJson,
             static () => new ExplainabilityDto([], []));
 
-        var extractedFields = DeserializeExtractedFields(doc.ExtractedFieldsJson);
+        var (extractedFields, correctedFields) = ApplyFieldCorrections(doc);
 
         var linesByPage = doc.Lines
             .OrderBy(l => l.PageNumber)
@@ -148,6 +150,8 @@ public static class DocumentPipelineMapper
                     l.PageNumber,
                     l.LineIndex,
                     l.Text,
+                    l.OriginalText,
+                    l.IsReviewed,
                     l.Confidence,
                     l.X1,
                     l.Y1,
@@ -193,6 +197,7 @@ public static class DocumentPipelineMapper
             IsConfirmed: doc.IsConfirmed,
             ModelVersion: doc.ModelVersion,
             ExtractedFields: extractedFields,
+            CorrectedFields: correctedFields,
             LockedByUserId: lockState.LockedByUserId,
             LockedByUsername: lockState.LockedByUsername,
             LockAcquiredAtUtc: lockState.AcquiredAtUtc,
@@ -200,6 +205,42 @@ public static class DocumentPipelineMapper
             CreatedAtUtc: doc.CreatedAtUtc,
             UpdatedAtUtc: doc.UpdatedAtUtc,
             Pages: pageDtos);
+    }
+
+    public static Dictionary<string, string> ReadFieldCorrections(Document doc) =>
+        DeserializeOrDefault(doc.FieldCorrectionsJson, static () => new Dictionary<string, string>());
+
+    /// <summary>Only single text values can be typed over; lists and counts come from the text itself.</summary>
+    public static bool IsEditableField(Document doc, string name) =>
+        DeserializeExtractedFields(doc.ExtractedFieldsJson) is { ValueKind: JsonValueKind.Object } fields
+        && fields.TryGetProperty(name, out var value)
+        && value.ValueKind is JsonValueKind.String or JsonValueKind.Null;
+
+    private static (JsonElement Fields, IReadOnlyList<string> Corrected) ApplyFieldCorrections(Document doc)
+    {
+        var extracted = DeserializeExtractedFields(doc.ExtractedFieldsJson);
+        var corrections = ReadFieldCorrections(doc);
+        if (corrections.Count == 0 || extracted.ValueKind != JsonValueKind.Object)
+        {
+            return (extracted, []);
+        }
+
+        var corrected = new List<string>();
+        var merged = new Dictionary<string, object?>();
+        foreach (var field in extracted.EnumerateObject())
+        {
+            if (corrections.TryGetValue(field.Name, out var value) && IsEditableField(doc, field.Name))
+            {
+                merged[field.Name] = value;
+                corrected.Add(field.Name);
+            }
+            else
+            {
+                merged[field.Name] = field.Value;
+            }
+        }
+
+        return (JsonSerializer.SerializeToElement(merged), corrected);
     }
 
     private static T DeserializeOrDefault<T>(string json, Func<T> fallbackFactory)

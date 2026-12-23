@@ -15,6 +15,8 @@ then verifies the complete user & ML workflow across both services:
      (`deduplicated == True`), explicit model retraining (`POST /api/ml/retrain` -> `v2`),
      and ML evaluation metrics (`macroF1 >= 0.85`, `3x3` confusion matrix)
   6. Markdown document export (`GET /api/documents/{id}/export?format=md`)
+  7. Private folders, sharing, and the review queue with measured reading accuracy
+  8. Search across documents in either script, corrected fields, and folder export to CSV and Excel
 """
 
 from __future__ import annotations
@@ -104,6 +106,20 @@ def terminate_process_tree(proc: subprocess.Popen[Any] | None) -> None:
             pass
 
 
+def wait_until_read(client: httpx.Client, headers: dict[str, str], document_id: str) -> dict[str, Any]:
+    """Documents are read in the background; poll until this one is done."""
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        resp = client.get(f"/api/documents/{document_id}", headers=headers)
+        assert resp.status_code == 200, resp.text
+        doc = resp.json()
+        assert doc["status"] != "Failed", f"{doc['originalFileName']} failed: {doc['errorMessage']}"
+        if doc["status"] == "Ready":
+            return doc
+        time.sleep(0.5)
+    raise TimeoutError(f"Document {document_id} was not read in time")
+
+
 def main() -> int:
     print("=== GlyphLedger Live End-to-End Integration Smoke Test ===")
 
@@ -129,7 +145,7 @@ def main() -> int:
         ai_base_url = f"http://127.0.0.1:{ai_port}"
         api_base_url = f"http://127.0.0.1:{api_port}"
 
-        print(f"[0/6] Building .NET 10 Core API before boot...")
+        print(f"[0/8] Building .NET 10 Core API before boot...")
         subprocess.run(
             ["dotnet", "build", str(CORE_API_CSPROJ), "-c", "Debug", "--nologo", "-v", "q"],
             cwd=str(REPO_ROOT),
@@ -144,7 +160,7 @@ def main() -> int:
             "AI_ENGINE_ACTIVE_LEARNING_PATH": str(active_learning_path),
             "PYTHONUNBUFFERED": "1",
         }
-        print(f"[0/6] Starting live Python ai-engine on {ai_base_url} ...")
+        print(f"[0/8] Starting live Python ai-engine on {ai_base_url} ...")
         ai_proc = subprocess.Popen(
             [
                 sys.executable,
@@ -182,7 +198,7 @@ def main() -> int:
             "DemoSeed__SampleDocumentsPath": str(SAMPLE_DOCS_DIR),
             "Jwt__SigningKey": "GlyphLedger-E2E-Live-Integration-Signing-Key-2026-Secure!",
         }
-        print(f"[0/6] Starting live .NET 10 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
+        print(f"[0/8] Starting live .NET 10 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
         api_proc = subprocess.Popen(
             [
                 "dotnet",
@@ -202,7 +218,7 @@ def main() -> int:
 
         with httpx.Client(base_url=api_base_url, timeout=60.0) as client:
             # 1. Login with seeded demo user & inspect pre-seeded folder
-            print("[1/6] Verifying demo login and seeded 'Sample Documents' folder...")
+            print("[1/8] Verifying demo login and seeded 'Sample Documents' folder...")
             login_resp = client.post(
                 "/api/auth/login",
                 json={"usernameOrEmail": "demo@glyphledger.local", "password": "Demo1234!"},
@@ -226,13 +242,14 @@ def main() -> int:
             assert folder_docs_resp.status_code == 200, folder_docs_resp.text
             seeded_docs = folder_docs_resp.json()
             assert len(seeded_docs) == 4, f"Expected 4 seeded document summaries, got {len(seeded_docs)}"
+            seeded_docs = [wait_until_read(client, demo_headers, d["id"]) for d in seeded_docs]
             print(
                 "      Seeded documents: "
                 + ", ".join(f"{d['originalFileName']} -> {d['predictedType']} ({d['confidence']:.2f})" for d in seeded_docs)
             )
 
             # 2. Verify multimodal ID card analysis (face detection + IdCard + normalized boxes + page image)
-            print("[2/6] Verifying multimodal analysis on seeded id-driver-license.png...")
+            print("[2/8] Verifying multimodal analysis on seeded id-driver-license.png...")
             id_summary = next((d for d in seeded_docs if d["originalFileName"] == "id-driver-license.png"), None)
             assert id_summary is not None, "id-driver-license.png not found in seeded documents"
 
@@ -267,7 +284,7 @@ def main() -> int:
             )
 
             # 3. Upload a fresh document (`sample-documents/form-application.jpg`)
-            print("[3/6] Uploading fresh sample-documents/form-application.jpg via POST /api/documents...")
+            print("[3/8] Uploading fresh sample-documents/form-application.jpg via POST /api/documents...")
             form_sample_path = SAMPLE_DOCS_DIR / "form-application.jpg"
             with form_sample_path.open("rb") as f:
                 upload_resp = client.post(
@@ -281,8 +298,8 @@ def main() -> int:
             )
             uploaded_list = upload_resp.json()
             assert len(uploaded_list) == 1
-            uploaded_doc = uploaded_list[0]
-            uploaded_id = uploaded_doc["id"]
+            uploaded_id = uploaded_list[0]["id"]
+            uploaded_doc = wait_until_read(client, demo_headers, uploaded_id)
             uploaded_lines = uploaded_doc["pages"][0]["lines"]
             assert len(uploaded_lines) > 0, "Expected non-empty OCR lines on uploaded form"
             assert isinstance(uploaded_doc["extractedFields"], dict) and len(uploaded_doc["extractedFields"]) > 0, (
@@ -294,7 +311,7 @@ def main() -> int:
             )
 
             # 4. Lock acquisition, line editing, second-user 409 lock conflict, and unlock
-            print("[4/6] Testing collaborative edit lock, line editing, and 2nd-user 409 Conflict...")
+            print("[4/8] Testing collaborative edit lock, line editing, and 2nd-user 409 Conflict...")
             lock_resp = client.post(f"/api/documents/{uploaded_id}/lock", headers=demo_headers)
             assert lock_resp.status_code == 200, f"Lock failed: {lock_resp.status_code} {lock_resp.text}"
             assert lock_resp.json()["isLocked"] is True
@@ -332,6 +349,13 @@ def main() -> int:
             assert reg_resp.status_code == 200, f"Second user register failed: {reg_resp.text}"
             second_headers = {"Authorization": f"Bearer {reg_resp.json()['accessToken']}"}
 
+            hidden_resp = client.get(f"/api/documents/{uploaded_id}", headers=second_headers)
+            assert hidden_resp.status_code == 404, f"Unshared document must be hidden, got {hidden_resp.status_code}"
+            share_resp = client.post(
+                f"/api/folders/{folder_id}/members", headers=demo_headers, json={"usernameOrEmail": "reviewer2"}
+            )
+            assert share_resp.status_code == 200, f"Sharing failed: {share_resp.status_code} {share_resp.text}"
+
             conflict_lock_resp = client.post(f"/api/documents/{uploaded_id}/lock", headers=second_headers)
             assert conflict_lock_resp.status_code == 409, (
                 f"Expected 409 Conflict on second user lock attempt, got {conflict_lock_resp.status_code}"
@@ -351,7 +375,7 @@ def main() -> int:
             print("      Lock acquired, line edit persisted & re-classified, 2nd user blocked with 409, lock released!")
 
             # 5. Active Learning confirmation, SHA-256 deduplication, model retrain, and metrics check
-            print("[5/6] Testing Active Learning confirmation, SHA-256 deduplication, retrain, and ML metrics...")
+            print("[5/8] Testing Active Learning confirmation, SHA-256 deduplication, retrain, and ML metrics...")
             metrics_before = client.get("/api/ml/metrics", headers=demo_headers).json()
             version_before = metrics_before["modelVersion"]
 
@@ -400,7 +424,7 @@ def main() -> int:
             )
 
             # 6. Export Markdown
-            print("[6/6] Verifying Markdown document export (GET /api/documents/{id}/export?format=md)...")
+            print("[6/8] Verifying Markdown document export (GET /api/documents/{id}/export?format=md)...")
             export_resp = client.get(
                 f"/api/documents/{uploaded_id}/export",
                 params={"format": "md"},
@@ -413,7 +437,46 @@ def main() -> int:
             assert "[E2E Verified Form Token 2026]" in md_body
             print(f"      Markdown export verified ({len(md_body)} chars)!")
 
-        print("\nALL 6 END-TO-END LIVE INTEGRATION CHECKS PASSED SUCCESSFULLY!")
+            # 7. Review queue
+            print("[7/8] Checking the least certain line and measuring reading accuracy...")
+            queue = client.get("/api/review", headers=demo_headers).json()
+            assert queue["total"] > 0 and queue["lines"], "Expected unsure lines in the sample documents"
+            confidences = [ln["confidence"] for ln in queue["lines"]]
+            assert confidences == sorted(confidences), "The review queue must start with the least certain line"
+            assert client.get("/api/review", headers=second_headers).json()["total"] == queue["total"]
+
+            worst = queue["lines"][0]
+            check_resp = client.post(
+                f"/api/review/{worst['lineId']}", headers=second_headers, json={"text": "Žuta čaša šećera"}
+            )
+            assert check_resp.status_code == 204, f"Checking a line failed: {check_resp.status_code} {check_resp.text}"
+            accuracy = client.get("/api/review/accuracy", headers=demo_headers).json()
+            assert accuracy["waitingLines"] == queue["total"] - 1
+            assert accuracy["correctedLines"] == 2 and 0 < accuracy["characterAccuracy"] < 1, accuracy
+            print(f"      '{worst['text']}' ({worst['confidence']:.2f}) corrected; accuracy so far: {accuracy}")
+
+            # 8. Search, fields and folder export
+            print("[8/8] Searching in Cyrillic, correcting a field and exporting the folder...")
+            found = client.get("/api/search", headers=demo_headers, params={"q": "жута чаша шећера"}).json()
+            assert [r["documentId"] for r in found] == [worst["documentId"]], found
+            assert found[0]["matches"][0]["text"] == "Žuta čaša šećera"
+
+            fields = id_detail["extractedFields"]
+            field = next(name for name, value in fields.items() if value is None or isinstance(value, str))
+            field_resp = client.put(
+                f"/api/documents/{id_detail['id']}/fields",
+                headers=demo_headers,
+                json={"fields": {field: "E2E corrected value"}},
+            )
+            assert field_resp.status_code == 200, f"Correcting {field} failed: {field_resp.text}"
+            csv_resp = client.get(f"/api/folders/{folder_id}/export", headers=demo_headers, params={"format": "csv"})
+            csv_text = csv_resp.content.decode("utf-8-sig")
+            assert "E2E corrected value" in csv_text and csv_text.count("id-driver-license.png") == 1, csv_text
+            xlsx_resp = client.get(f"/api/folders/{folder_id}/export", headers=demo_headers, params={"format": "xlsx"})
+            assert xlsx_resp.status_code == 200 and xlsx_resp.content[:2] == b"PK", "Excel export is not a workbook"
+            print(f"      Search, field '{field}' and folder exports verified!")
+
+        print("\nALL 8 END-TO-END LIVE INTEGRATION CHECKS PASSED SUCCESSFULLY!")
         return 0
 
     finally:

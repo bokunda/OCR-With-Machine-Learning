@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Loader2, Lock, Plus, Trash2, Upload } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient, ApiError, buildProtectedImageUrl } from '../api/client';
 import { categoryLabel, Confidence } from '../components/common/CategoryBadge';
+import { FolderSharing } from '../components/folders/FolderSharing';
 import { UploadModal } from '../components/folders/UploadModal';
 import { useAuth } from '../context/AuthContext';
 import type {
@@ -11,6 +12,7 @@ import type {
   DocumentSummaryDto,
   FolderDto,
 } from '../types/api';
+import { isBeingRead, READING_POLL_MS } from './documentStatus';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -25,6 +27,8 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 export function WorkspacePage() {
   const navigate = useNavigate();
   const { accessToken } = useAuth();
+  const [searchParams] = useSearchParams();
+  const initialFolderId = searchParams.get('folder');
 
   const [folders, setFolders] = useState<FolderDto[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -39,6 +43,7 @@ export function WorkspacePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | DocumentCategory>('ALL');
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const selectedFolder = useMemo(
@@ -80,8 +85,8 @@ export function WorkspacePage() {
   }, []);
 
   useEffect(() => {
-    void loadFolders();
-  }, [loadFolders]);
+    void loadFolders(initialFolderId);
+  }, [loadFolders, initialFolderId]);
 
   useEffect(() => {
     if (!selectedFolderId) {
@@ -90,6 +95,36 @@ export function WorkspacePage() {
     }
     void loadDocuments(selectedFolderId);
   }, [selectedFolderId, loadDocuments]);
+
+  const anyBeingRead = documents.some((doc) => isBeingRead(doc.status));
+  useEffect(() => {
+    if (!anyBeingRead || !selectedFolderId) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      apiClient
+        .getFolderDocuments(selectedFolderId)
+        .then((docs) => {
+          if (!cancelled) setDocuments(docs);
+        })
+        .catch(() => {
+          // Try again on the next tick.
+        });
+    }, READING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [anyBeingRead, selectedFolderId]);
+
+  const handleExport = async (folder: FolderDto, format: 'csv' | 'xlsx') => {
+    setExportMenuOpen(false);
+    setError(null);
+    try {
+      await apiClient.exportFolder(folder.id, format);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to export the folder.');
+    }
+  };
 
   const handleCreateFolder = async (e: FormEvent) => {
     e.preventDefault();
@@ -248,21 +283,50 @@ export function WorkspacePage() {
             <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 px-4 pt-8 pb-6 sm:px-8">
               <div className="min-w-0">
                 <h1 className="heading text-[clamp(3rem,7vw,6rem)] break-words">{selectedFolder.name}</h1>
-                <p className="mt-2 text-soft">
-                  Opened by {selectedFolder.createdByUsername}.{' '}
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteFolder(selectedFolder)}
-                    className="link hover:text-poor"
-                  >
-                    Delete folder
-                  </button>
-                </p>
+                <FolderSharing
+                  key={selectedFolder.id}
+                  folder={selectedFolder}
+                  onChanged={() => void loadFolders(selectedFolder.id)}
+                  onDelete={() => void handleDeleteFolder(selectedFolder)}
+                />
               </div>
-              <button type="button" onClick={() => setUploadOpen(true)} className="btn btn-solid text-lg">
-                <Upload className="h-4 w-4" />
-                Upload documents
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                {documents.length > 0 && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-expanded={exportMenuOpen}
+                      onClick={() => setExportMenuOpen((o) => !o)}
+                      className="btn text-lg"
+                    >
+                      Export
+                    </button>
+                    {exportMenuOpen && (
+                      <div className="absolute left-0 z-20 -mt-0.5 w-44 border-2 border-ink bg-sheet sm:right-0 sm:left-auto">
+                        {(
+                          [
+                            ['xlsx', 'Excel'],
+                            ['csv', 'CSV'],
+                          ] as const
+                        ).map(([format, label]) => (
+                          <button
+                            key={format}
+                            type="button"
+                            onClick={() => void handleExport(selectedFolder, format)}
+                            className="block w-full px-4 py-2 text-left font-semibold hover:bg-marker"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <button type="button" onClick={() => setUploadOpen(true)} className="btn btn-solid text-lg">
+                  <Upload className="h-4 w-4" />
+                  Upload documents
+                </button>
+              </div>
             </header>
 
             <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t-2 border-ink px-4 py-3 sm:px-8">
@@ -322,12 +386,19 @@ export function WorkspacePage() {
 
                       <div className="grid min-w-0 flex-1 grid-cols-[4.5rem_1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[5.5rem_minmax(0,1fr)_9rem_5rem_8rem] sm:px-6">
                         <span className="row-span-2 flex h-16 items-center justify-center overflow-hidden border border-ink bg-white md:row-span-1">
-                          <img
-                            src={buildProtectedImageUrl(`/api/documents/${doc.id}/pages/1/image`, accessToken)}
-                            alt=""
-                            loading="lazy"
-                            className="h-full w-full object-cover object-top"
-                          />
+                          {doc.pageCount > 0 ? (
+                            <img
+                              src={buildProtectedImageUrl(
+                                `/api/documents/${doc.id}/pages/1/image`,
+                                accessToken,
+                              )}
+                              alt=""
+                              loading="lazy"
+                              className="h-full w-full object-cover object-top"
+                            />
+                          ) : (
+                            isBeingRead(doc.status) && <Loader2 className="h-5 w-5 animate-spin text-soft" />
+                          )}
                         </span>
 
                         <span className="min-w-0">
@@ -338,12 +409,16 @@ export function WorkspacePage() {
                           >
                             {doc.originalFileName}
                           </Link>
-                          <span className="block truncate text-sm text-soft">
+                          <span className="block text-sm text-soft">
                             {doc.uploadedByUsername || 'system'},{' '}
                             {new Date(doc.createdAtUtc).toLocaleDateString()}
                             {doc.hasFace && ', face found'}
-                            {doc.status !== 'Ready' && (
-                              <strong className="text-poor">, {doc.status.toLowerCase()}</strong>
+                            {isBeingRead(doc.status) && <strong>, reading…</strong>}
+                            {doc.status === 'Failed' && (
+                              <strong className="text-poor">, could not be read</strong>
+                            )}
+                            {doc.status === 'Ready' && doc.linesToReview > 0 && (
+                              <strong className="text-fair">, {plural(doc.linesToReview, 'line')} to check</strong>
                             )}
                             {doc.lockedByUsername && (
                               <strong className="text-fair">
@@ -355,22 +430,26 @@ export function WorkspacePage() {
                           </span>
                         </span>
 
-                        <span className="col-start-2 md:col-start-auto">
-                          <span className="font-semibold">
-                            {categoryLabel(doc.confirmedType ?? doc.predictedType)}
-                          </span>
-                          <span className="ml-2 text-sm text-soft md:ml-0 md:block">
-                            {doc.isConfirmed ? 'Confirmed' : 'Predicted'}
-                          </span>
-                        </span>
-                        <span className="col-start-3 row-start-1 md:col-start-auto md:row-start-auto">
-                          <Confidence value={doc.confidence} />
-                        </span>
-                        <span className="hidden text-right font-mono text-xs leading-5 text-soft md:block">
-                          {plural(doc.pageCount, 'page')}
-                          <br />
-                          {formatBytes(doc.fileSizeBytes)}
-                        </span>
+                        {doc.pageCount > 0 && (
+                          <>
+                            <span className="col-start-2 md:col-start-auto">
+                              <span className="font-semibold">
+                                {categoryLabel(doc.confirmedType ?? doc.predictedType)}
+                              </span>
+                              <span className="ml-2 text-sm text-soft md:ml-0 md:block">
+                                {doc.isConfirmed ? 'Confirmed' : 'Predicted'}
+                              </span>
+                            </span>
+                            <span className="col-start-3 row-start-1 md:col-start-auto md:row-start-auto">
+                              <Confidence value={doc.confidence} />
+                            </span>
+                            <span className="hidden text-right font-mono text-xs leading-5 text-soft md:block">
+                              {plural(doc.pageCount, 'page')}
+                              <br />
+                              {formatBytes(doc.fileSizeBytes)}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       <button

@@ -1,7 +1,9 @@
+using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace GlyphLedger.Api.Controllers;
 
@@ -28,6 +30,7 @@ public sealed class MlController(
     }
 
     [HttpPost("retrain")]
+    [EnableRateLimiting(RateLimitPolicies.Retrain)]
     public async Task<ActionResult<ModelMetricsDto>> Retrain(CancellationToken ct)
     {
         try

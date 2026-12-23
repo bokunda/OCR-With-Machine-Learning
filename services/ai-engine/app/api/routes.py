@@ -1,4 +1,4 @@
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.extraction.extractor import _KV_SPLIT_RE, extract_fields
@@ -156,7 +156,17 @@ async def add_active_learning_sample(
         payload.category,
         payload.has_face,
         payload.auto_retrain,
+        payload.source,
     )
+
+
+@router.delete("/v1/active-learning/samples", response_model=ModelMetrics)
+async def remove_active_learning_samples(
+    request: Request,
+    source: str = Query(min_length=1, max_length=64),
+) -> ModelMetrics:
+    classifier: DocumentClassifier = request.app.state.classifier
+    return await run_in_threadpool(classifier.remove_active_learning_samples, source)
 
 
 @router.post("/v1/train", response_model=ModelMetrics)

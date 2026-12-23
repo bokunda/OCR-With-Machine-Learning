@@ -9,5 +9,6 @@ public class VirtualFolder
     public User? CreatedByUser { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
+    public ICollection<FolderMember> Members { get; set; } = new List<FolderMember>();
     public ICollection<Document> Documents { get; set; } = new List<Document>();
 }
