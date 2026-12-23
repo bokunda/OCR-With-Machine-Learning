@@ -145,6 +145,8 @@ Request limits can be changed on `core-api` with `RateLimits__<name>`:
 
 The address limits count by the address that connects to nginx, and ignore any `X-Forwarded-For` a visitor sends. The production overlay sets `VISITOR_ADDRESS` on `web` so that nginx uses the header Caddy writes instead. Behind another proxy, set it to `$http_x_forwarded_for` as well, and make sure that proxy overwrites the header and is the only way to reach nginx; without it, all visitors share one limit.
 
+Search engines may index only the landing page at `/`; the app's own pages are marked `noindex`. Its canonical link, link preview, `robots.txt` and `sitemap.xml` use the host name of the request, so a proxy in front has to pass on `Host` and `X-Forwarded-Proto`.
+
 ### Object storage
 
 Uploaded files and page images can live in a bucket on any S3-compatible service instead of the server's disk. For Hetzner Object Storage:
