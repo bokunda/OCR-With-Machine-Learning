@@ -7,11 +7,13 @@
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1120)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
 **GlyphLedger** is a full-stack, local-CPU **Document AI, Interactive OCR, Collaborative Editing & Human-in-the-Loop Active Learning platform**.
 
 Users organize scanned images and multi-page PDFs into private or shared folders, work through a **review queue of the lines the OCR was least sure about**, inspect confidence-colored OCR and face-detection bounding boxes side-by-side with recognized lines, acquire real-time WebSocket edit locks via **ASP.NET Core SignalR**, extract structured key-value fields (`ID Card`, `Form`, `Document`), and feed human-verified classifications back into a **SHA-256 deduplicated, versioned scikit-learn Active Learning pipeline** — with **zero paid external API keys required**.
+
+**Live demo:** [glyphledger.bitcrafta.com](https://glyphledger.bitcrafta.com). The demo account is shared by all visitors, so do not upload real documents to it.
 
 > **Historical Context:** Originally created as a 2018 software engineering internship project (preserved intact on branch `legacy-2018` at commit `1053b81`), this repository has been completely re-architected from the ground up into a polyglot `.NET 10 + Python FastAPI + React 19` production reference architecture.
 
@@ -263,4 +265,4 @@ docker compose up -d --build --wait
 
 ## License
 
-Released under the [MIT License](http://opensource.org/licenses/mit-license.php). Original 2018 internship version preserved on branch `legacy-2018`.
+Released under the [MIT License](LICENSE). Original 2018 internship version preserved on branch `legacy-2018`.
