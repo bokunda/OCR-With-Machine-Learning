@@ -15,6 +15,9 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentPage> DocumentPages => Set<DocumentPage>();
     public DbSet<OcrLine> OcrLines => Set<OcrLine>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<Webhook> Webhooks => Set<Webhook>();
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -101,6 +104,41 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
             entity.HasOne(e => e.User)
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ApiKey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(60);
+            entity.Property(e => e.Prefix).IsRequired().HasMaxLength(16);
+            entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(64);
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Webhook>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Url).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.Secret).IsRequired().HasMaxLength(100);
+            entity.HasIndex(e => e.UserId);
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WebhookDelivery>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Event).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.Payload).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.Error).HasMaxLength(40);
+            entity.HasIndex(e => new { e.WebhookId, e.CreatedAtUtc });
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
+            entity.HasOne(e => e.Webhook)
+                .WithMany(w => w.Deliveries)
+                .HasForeignKey(e => e.WebhookId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

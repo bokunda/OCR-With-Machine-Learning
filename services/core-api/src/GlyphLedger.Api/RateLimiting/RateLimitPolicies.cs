@@ -18,6 +18,7 @@ public static class RateLimitPolicies
     public const string Capture = "Capture";
     public const string Retrain = "Retrain";
     public const string Sharing = "Sharing";
+    public const string Integrations = "Integrations";
 
     public static IServiceCollection AddRequestLimits(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
@@ -28,6 +29,7 @@ public static class RateLimitPolicies
             Add(options, Capture, permits: 120, TimeSpan.FromMinutes(10), Account);
             Add(options, Retrain, permits: 5, TimeSpan.FromMinutes(10), Account);
             Add(options, Sharing, permits: 20, TimeSpan.FromMinutes(10), Account);
+            Add(options, Integrations, permits: 20, TimeSpan.FromMinutes(10), Account);
 
             options.OnRejected = async (context, ct) =>
             {

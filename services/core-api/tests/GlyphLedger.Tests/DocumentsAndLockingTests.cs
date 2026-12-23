@@ -1083,7 +1083,7 @@ public partial class DocumentsAndLockingTests
             Client = factory.CreateClient();
         }
 
-        public static Task<TestHarness> CreateAsync()
+        public static Task<TestHarness> CreateAsync(HttpMessageHandler? webhookReceiver = null)
         {
             var dbPath = Path.Combine(Path.GetTempPath(), $"glyphledger-doc-test-{Guid.NewGuid():N}.db");
             var storageRoot = Path.Combine(Path.GetTempPath(), $"glyphledger-store-test-{Guid.NewGuid():N}");
@@ -1114,6 +1114,9 @@ public partial class DocumentsAndLockingTests
                 {
                     services.RemoveAll<IAiEngineClient>();
                     services.AddSingleton<IAiEngineClient>(fakeAi);
+                    // No test may send anything to the real internet.
+                    services.AddHttpClient<GlyphLedger.Infrastructure.Webhooks.WebhookSender>()
+                        .ConfigurePrimaryHttpMessageHandler(() => webhookReceiver ?? new HangingHttpMessageHandler());
                 });
             });
 

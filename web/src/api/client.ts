@@ -4,6 +4,7 @@ import type {
   ConfirmedDocumentCategory,
   ConfirmTypeResponse,
   DocumentDetailDto,
+  ApiKeyDto,
   CustomFieldDto,
   DocumentExportFormat,
   DocumentSummaryDto,
@@ -19,6 +20,7 @@ import type {
   ReviewQueueDto,
   SearchResultDto,
   UpdateLineItemDto,
+  WebhookDto,
   UserDto,
 } from '../types/api';
 
@@ -340,6 +342,34 @@ export const apiClient = {
   async deleteAccount(password: string): Promise<void> {
     await requestJson<void>('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) });
     notifySessionListeners(null);
+  },
+
+  getApiKeys(): Promise<ApiKeyDto[]> {
+    return requestJson<ApiKeyDto[]>('/api/account/keys');
+  },
+
+  createApiKey(name: string): Promise<{ details: ApiKeyDto; key: string }> {
+    return requestJson('/api/account/keys', { method: 'POST', body: JSON.stringify({ name }) });
+  },
+
+  revokeApiKey(id: string): Promise<void> {
+    return requestJson<void>(`/api/account/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  getWebhooks(): Promise<WebhookDto[]> {
+    return requestJson<WebhookDto[]>('/api/account/webhooks');
+  },
+
+  createWebhook(url: string): Promise<{ details: WebhookDto; secret: string }> {
+    return requestJson('/api/account/webhooks', { method: 'POST', body: JSON.stringify({ url }) });
+  },
+
+  deleteWebhook(id: string): Promise<void> {
+    return requestJson<void>(`/api/account/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  testWebhook(id: string): Promise<void> {
+    return requestJson<void>(`/api/account/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' });
   },
 
   getFolders(): Promise<FolderDto[]> {

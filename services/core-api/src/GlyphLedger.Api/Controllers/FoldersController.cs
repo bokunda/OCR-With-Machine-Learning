@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
@@ -22,6 +23,7 @@ public sealed partial class FoldersController(
     private const int MaxCustomFields = 20;
 
     [HttpGet]
+    [AllowApiKey]
     public async Task<ActionResult<IReadOnlyList<FolderDto>>> GetFolders(CancellationToken ct)
     {
         var userId = CurrentUserId;
@@ -54,6 +56,7 @@ public sealed partial class FoldersController(
     }
 
     [HttpPost]
+    [AllowApiKey]
     public async Task<ActionResult<FolderDto>> CreateFolder(
         [FromBody] CreateFolderRequest request,
         CancellationToken ct)
@@ -116,6 +119,7 @@ public sealed partial class FoldersController(
     }
 
     [HttpDelete("{id:guid}")]
+    [AllowApiKey]
     public async Task<IActionResult> DeleteFolder(Guid id, CancellationToken ct)
     {
         var userId = CurrentUserId;

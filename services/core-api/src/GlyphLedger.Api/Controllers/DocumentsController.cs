@@ -1,3 +1,4 @@
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
@@ -26,6 +27,7 @@ public sealed class DocumentsController(
     private const int MaxPreviewBytes = 2 * 1024 * 1024;
 
     [HttpGet("/api/folders/{folderId:guid}/documents")]
+    [AllowApiKey]
     public async Task<ActionResult<IReadOnlyList<DocumentSummaryDto>>> GetFolderDocuments(
         Guid folderId,
         CancellationToken ct)
@@ -59,6 +61,7 @@ public sealed class DocumentsController(
     /// A file the user can already open somewhere is refused with its location, unless allowDuplicate is set.
     /// </summary>
     [HttpPost]
+    [AllowApiKey]
     [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<ActionResult<IReadOnlyList<DocumentDetailDto>>> UploadDocuments(
         [FromForm] Guid folderId,
@@ -207,6 +210,7 @@ public sealed class DocumentsController(
     }
 
     [HttpGet("{id:guid}")]
+    [AllowApiKey]
     public async Task<ActionResult<DocumentDetailDto>> GetDocument(Guid id, CancellationToken ct)
     {
         var doc = await FullDocuments().AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);
@@ -214,6 +218,7 @@ public sealed class DocumentsController(
     }
 
     [HttpGet("{id:guid}/pages/{pageNumber:int}/image")]
+    [AllowApiKey]
     public async Task<IActionResult> GetPageImage(Guid id, int pageNumber, CancellationToken ct)
     {
         var page = await Db.Documents
@@ -249,6 +254,7 @@ public sealed class DocumentsController(
     }
 
     [HttpDelete("{id:guid}")]
+    [AllowApiKey]
     public async Task<IActionResult> DeleteDocument(Guid id, CancellationToken ct)
     {
         var user = await GetCurrentUserAsync(ct);
@@ -289,6 +295,7 @@ public sealed class DocumentsController(
 
     /// <summary>Queues the document to be read again. Its current text stays until the new reading is ready.</summary>
     [HttpPost("{id:guid}/reanalyze")]
+    [AllowApiKey]
     [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<ActionResult<DocumentDetailDto>> ReanalyzeDocument(
         Guid id,

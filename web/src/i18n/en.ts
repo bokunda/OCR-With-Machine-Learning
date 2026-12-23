@@ -1,4 +1,4 @@
-import type { DocumentCategory } from '../types/api';
+import type { DocumentCategory, WebhookError } from '../types/api';
 import { pluralIn } from './plural';
 
 const n = (count: number, one: string, other = `${one}s`) => `${count} ${pluralIn('en', count, { one, other })}`;
@@ -82,6 +82,48 @@ export const en = {
     deleting: 'Deleting…',
     deleteConfirm: 'Delete my account and documents',
     deleteOpen: 'Delete account…',
+  },
+
+  integrations: {
+    keysTitle: 'API keys',
+    keysIntro: 'A key lets your own program upload, read, search and export your documents.',
+    guide: 'How to use the API',
+    keyName: 'What the key is for',
+    createKey: 'Create key',
+    keyOnce: 'Copy the key now. It will not be shown again.',
+    copy: 'Copy',
+    copied: 'Copied',
+    saved: 'I saved it',
+    created: (date: string) => `Created ${date}.`,
+    lastUsed: (date: string) => `Last used ${date}.`,
+    neverUsed: 'Never used.',
+    revoke: 'Revoke',
+    revokeNamed: (name: string) => `Revoke ${name}`,
+    confirmRevoke: (name: string) => `Revoke "${name}"? Programs that use this key stop working at once.`,
+    webhooksTitle: 'Webhooks',
+    webhooksIntro:
+      'Your server is told when a document was read, or could not be. Only its ID, type and status are sent.',
+    webhookUrl: 'Address to notify',
+    addWebhook: 'Add webhook',
+    secretOnce: 'Copy the secret that signs every message now. It will not be shown again.',
+    sendTest: 'Send a test',
+    refresh: 'Refresh',
+    noDeliveries: 'Nothing sent yet.',
+    confirmDeleteWebhook: (url: string) => `Stop notifying ${url}?`,
+    delivered: 'Delivered',
+    waiting: 'Waiting to be sent',
+    willRetry: (reason: string, time: string) => `Failed: ${reason}. Next try at ${time}.`,
+    gaveUp: (reason: string) => `Given up: ${reason}.`,
+    errors: {
+      blocked_address: () => 'the address is not on the public internet',
+      timeout: () => 'no answer in time',
+      connection: () => 'no connection',
+      status: (code: number) => `the server answered ${code}`,
+    } as Record<WebhookError, (code: number) => string>,
+    loadFailed: 'This list could not be loaded.',
+    saveFailed: 'Failed to save. Try again.',
+    removeFailed: 'Failed to remove. Try again.',
+    testFailed: 'The test was not sent. Try again.',
   },
 
   review: {

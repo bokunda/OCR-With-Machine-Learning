@@ -27,6 +27,18 @@ public static class ApiErrors
         "account_not_deleted",
         "The account was not deleted, because the reading service did not answer. Try again in a moment.");
 
+    public static readonly ApiError ApiKeyNameInvalid =
+        new("api_key_name_invalid", "A key needs a name of 1-60 characters.");
+    public static readonly ApiError WebhookUrlInvalid = new(
+        "webhook_url_invalid",
+        "The address must start with https://, use the standard port and be on the public internet.");
+
+    public static ApiError TooManyApiKeys(int max) =>
+        new("too_many_api_keys", $"An account can have at most {max} API keys.", Of(("max", max)));
+
+    public static ApiError TooManyWebhooks(int max) =>
+        new("too_many_webhooks", $"An account can have at most {max} webhooks.", Of(("max", max)));
+
     public static ApiError PasswordLength(int min) =>
         new("password_length", $"Password must be at least {min} characters long.", Of(("min", min)));
 

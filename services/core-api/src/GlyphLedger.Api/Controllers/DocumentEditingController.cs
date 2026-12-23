@@ -1,3 +1,4 @@
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Api.Hubs;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
@@ -23,6 +24,7 @@ public sealed class DocumentEditingController(
     private const int MaxFieldLength = 500;
 
     [HttpPut("lines")]
+    [AllowApiKey]
     public async Task<ActionResult<DocumentDetailDto>> UpdateLines(
         Guid id,
         [FromBody] UpdateDocumentLinesRequest request,
@@ -62,6 +64,7 @@ public sealed class DocumentEditingController(
     }
 
     [HttpPut("fields")]
+    [AllowApiKey]
     public async Task<ActionResult<DocumentDetailDto>> UpdateFields(
         Guid id,
         [FromBody] UpdateFieldsRequest request,

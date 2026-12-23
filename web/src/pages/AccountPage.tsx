@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client';
+import { ApiKeys } from '../components/account/ApiKeys';
+import { Webhooks } from '../components/account/Webhooks';
 import { TextField } from '../components/common/TextField';
 import { useAuth } from '../context/AuthContext';
 import { errorText, useT } from '../i18n';
@@ -22,6 +24,8 @@ export function AccountPage() {
         </p>
       ) : (
         <div className="mt-10 grid max-w-5xl gap-12 border-t-2 border-ink pt-8 lg:grid-cols-2">
+          <ApiKeys />
+          <Webhooks />
           <ChangePassword />
           <DeleteAccount />
         </div>

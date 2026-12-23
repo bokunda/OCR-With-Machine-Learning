@@ -188,6 +188,36 @@ export interface DocumentDetailDto {
   customFields: CustomFieldValueDto[];
 }
 
+export interface ApiKeyDto {
+  id: string;
+  name: string;
+  /** The first characters, to tell keys apart. */
+  prefix: string;
+  createdAtUtc: string;
+  lastUsedAtUtc: string | null;
+}
+
+export type WebhookError = 'blocked_address' | 'timeout' | 'connection' | 'status';
+
+export interface WebhookDeliveryDto {
+  id: string;
+  event: string;
+  status: 'Pending' | 'Delivered' | 'Failed';
+  attempts: number;
+  statusCode: number | null;
+  error: WebhookError | null;
+  createdAtUtc: string;
+  nextAttemptAtUtc: string | null;
+}
+
+export interface WebhookDto {
+  id: string;
+  url: string;
+  createdAtUtc: string;
+  /** The latest ones, newest first. */
+  deliveries: WebhookDeliveryDto[];
+}
+
 export interface UpdateLineItemDto {
   id: string;
   text: string;

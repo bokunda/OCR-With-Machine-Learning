@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
@@ -29,6 +30,7 @@ public sealed class ExportController(
     };
 
     [HttpGet("documents/{id:guid}/export")]
+    [AllowApiKey]
     public async Task<IActionResult> ExportDocument(Guid id, [FromQuery] string format = "json", CancellationToken ct = default)
     {
         var normalizedFormat = format.Trim().ToLowerInvariant();
@@ -95,6 +97,7 @@ public sealed class ExportController(
     }
 
     [HttpGet("folders/{id:guid}/export")]
+    [AllowApiKey]
     public async Task<IActionResult> ExportFolder(Guid id, [FromQuery] string format = "xlsx", CancellationToken ct = default)
     {
         var normalizedFormat = format.Trim().ToLowerInvariant();
