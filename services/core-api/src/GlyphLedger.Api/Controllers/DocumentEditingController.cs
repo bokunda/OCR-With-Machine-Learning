@@ -132,6 +132,7 @@ public sealed class DocumentEditingController(
                 autoRetrain: true,
                 source: CurrentUserId.ToString(),
                 ct);
+            await textService.ReadFieldsForAsync(doc, request.ConfirmedType, ct);
         }
         catch (HttpRequestException ex)
         {

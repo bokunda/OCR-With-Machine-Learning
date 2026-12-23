@@ -1,4 +1,9 @@
-"""Prepare a clean, deduplicated seed dataset from the legacy 2018 training CSV."""
+"""
+Prepare a clean, deduplicated seed dataset from the legacy 2018 training CSV.
+
+The committed seed_dataset.csv has since been edited by hand (invoices relabelled, Serbian examples added), so running
+this again over it would lose that work.
+"""
 
 from __future__ import annotations
 

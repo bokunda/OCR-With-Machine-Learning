@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    // A test compares the translations with the API's error codes.
+    fs: { allow: ['.', '../services/core-api/src'] },
     proxy: {
       '/api': {
         target: 'http://localhost:5080',

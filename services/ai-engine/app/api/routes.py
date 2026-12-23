@@ -1,9 +1,12 @@
+from collections.abc import Sequence
+
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.export.searchable_pdf import build_searchable_pdf
 from app.extraction.extractor import _KV_SPLIT_RE, extract_fields
+from app.extraction.invoice import PlacedLine
 from app.ml.classifier import DocumentClassifier
 from app.ocr.engine import OcrEngine
 from app.ocr.pdf_renderer import MAX_FILE_BYTES, InvalidDocumentError, encode_png_base64, load_document_pages
@@ -17,6 +20,7 @@ from app.schemas import (
     ModelMetrics,
     PageAnalysis,
     TextPage,
+    TrainableCategory,
 )
 from app.vision.codes import read_codes
 from app.vision.face_detector import FaceDetector
@@ -33,10 +37,19 @@ def _compute_kv_line_ratio(lines: list[str]) -> float:
     return kv_count / len(lines)
 
 
+def _placed_lines(pages: Sequence[PageAnalysis | TextPage]) -> list[PlacedLine]:
+    return [
+        PlacedLine(line.text, page.page_number, line.bbox.x1, line.bbox.y1, line.bbox.x2, line.bbox.y2)
+        for page in pages
+        for line in page.lines
+    ]
+
+
 def _analyze_document_sync(
     file_bytes: bytes,
     filename: str,
     language_hint: str,
+    confirmed_category: TrainableCategory | None,
     classifier: DocumentClassifier,
     ocr_engine: OcrEngine,
     face_detector: FaceDetector,
@@ -67,14 +80,22 @@ def _analyze_document_sync(
     face_count = sum(len(page.faces) for page in page_analyses)
     has_face = face_count > 0
     kv_ratio = _compute_kv_line_ratio(all_line_texts)
+    codes = [code for page in page_analyses for code in page.codes]
 
     classification = classifier.predict(
         full_text,
         has_face=has_face,
         line_count=len(all_line_texts),
         kv_line_ratio=kv_ratio,
+        code_kinds={code.kind for code in codes},
     )
-    extracted_fields = extract_fields(classification.predicted_category, full_text, all_line_texts)
+    extracted_fields = extract_fields(
+        confirmed_category or classification.predicted_category,
+        full_text,
+        all_line_texts,
+        _placed_lines(page_analyses),
+        codes,
+    )
 
     return AnalyzeResponse(
         page_count=len(page_analyses),
@@ -100,8 +121,15 @@ def _classify_text_sync(
         has_face=payload.has_face,
         line_count=len(effective_lines),
         kv_line_ratio=kv_ratio,
+        code_kinds={code.kind for code in payload.codes},
     )
-    extracted_fields = extract_fields(classification.predicted_category, payload.text, effective_lines)
+    extracted_fields = extract_fields(
+        payload.category or classification.predicted_category,
+        payload.text,
+        effective_lines,
+        _placed_lines(payload.pages),
+        payload.codes,
+    )
     return ClassifyResponse(classification=classification, extracted_fields=extracted_fields)
 
 
@@ -122,6 +150,7 @@ async def analyze_document(
     request: Request,
     file: UploadFile = File(...),
     language_hint: str = Form("auto"),
+    category: TrainableCategory | None = Form(None),
 ) -> AnalyzeResponse:
     # One byte past the cap is enough for load_document_pages to reject an oversized file.
     file_bytes = await file.read(MAX_FILE_BYTES + 1)
@@ -137,6 +166,7 @@ async def analyze_document(
             file_bytes,
             filename,
             language_hint,
+            category,
             classifier,
             ocr_engine,
             face_detector,

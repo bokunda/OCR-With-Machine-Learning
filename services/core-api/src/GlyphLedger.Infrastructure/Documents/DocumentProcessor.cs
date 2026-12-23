@@ -78,7 +78,7 @@ public sealed class DocumentProcessor(
             {
                 await using var original = await fileStorage.OpenReadAsync(doc.StoredFilePath, ct)
                     ?? throw new FileNotFoundException("The original file is missing from storage.");
-                return await aiClient.AnalyzeDocumentAsync(original, doc.OriginalFileName, doc.LanguageHint, ct);
+                return await aiClient.AnalyzeDocumentAsync(original, doc.OriginalFileName, doc.LanguageHint, doc.ConfirmedType, ct);
             }
             catch (HttpRequestException ex) when (ex.StatusCode != HttpStatusCode.BadRequest && attempt < MaxAttempts)
             {

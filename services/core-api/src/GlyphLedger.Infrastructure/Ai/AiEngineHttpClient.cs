@@ -26,6 +26,7 @@ public sealed class AiEngineHttpClient(
         Stream fileStream,
         string fileName,
         string languageHint,
+        DocumentCategory? confirmedType,
         CancellationToken ct)
     {
         if (fileStream.CanSeek)
@@ -38,6 +39,10 @@ public sealed class AiEngineHttpClient(
         fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         form.Add(fileContent, "file", fileName);
         form.Add(new StringContent(string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint), "language_hint");
+        if (confirmedType is { } category)
+        {
+            form.Add(new StringContent(category.ToString()), "category");
+        }
 
         var payload = await SendAsync<WireAnalyzeResponse>(
             () => httpClient.PostAsync("v1/analyze", form, ct),
@@ -69,15 +74,19 @@ public sealed class AiEngineHttpClient(
             OcrEngineUsed: payload.OcrEngineUsed);
     }
 
-    public async Task<AiClassifyResult> ClassifyTextAsync(
-        string fullText,
-        IReadOnlyList<string> lines,
-        bool hasFace,
-        CancellationToken ct)
+    public async Task<AiClassifyResult> ClassifyTextAsync(AiClassifyRequest request, CancellationToken ct)
     {
-        var request = new WireClassifyRequest(fullText, lines, hasFace);
+        var lines = request.Pages.SelectMany(p => p.Lines.Select(l => l.Text)).ToList();
+        var wireRequest = new WireClassifyRequest(
+            string.Join("\n", lines),
+            lines,
+            request.HasFace,
+            ToWirePages(request.Pages),
+            request.Codes.Select(c => new WireCode(
+                c.Format, c.Text, c.Kind, c.Fields, [.. c.Problems], ToWire(c.Box))).ToList(),
+            request.ConfirmedType?.ToString());
         var payload = await SendAsync<WireClassifyResponse>(
-            () => httpClient.PostAsJsonAsync("v1/classify", request, WireJsonOptions, ct),
+            () => httpClient.PostAsJsonAsync("v1/classify", wireRequest, WireJsonOptions, ct),
             "POST v1/classify",
             ct);
 
@@ -94,15 +103,11 @@ public sealed class AiEngineHttpClient(
         IReadOnlyList<DocumentPageDto> pages,
         CancellationToken ct)
     {
-        var textPages = pages.Select(p => new WireTextPage(
-            p.PageNumber,
-            p.Lines.Select(l => new WireTextLine(l.Text, new WireBoundingBox(l.X1, l.Y1, l.X2, l.Y2))).ToList()));
-
         using var form = new MultipartFormDataContent();
         using var fileContent = new StreamContent(new NonClosingStream(fileStream));
         fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         form.Add(fileContent, "file", fileName);
-        form.Add(JsonContent.Create(textPages, options: WireJsonOptions), "pages", "pages.json");
+        form.Add(JsonContent.Create(ToWirePages(pages), options: WireJsonOptions), "pages", "pages.json");
 
         return await SendAsync(
             () => httpClient.PostAsync("v1/searchable-pdf", form, ct),
@@ -211,6 +216,14 @@ public sealed class AiEngineHttpClient(
             statusCode: response.StatusCode);
     }
 
+    private static List<WireTextPage> ToWirePages(IEnumerable<DocumentPageDto> pages) => pages
+        .Select(p => new WireTextPage(
+            p.PageNumber,
+            p.Lines.Select(l => new WireTextLine(l.Text, new WireBoundingBox(l.X1, l.Y1, l.X2, l.Y2))).ToList()))
+        .ToList();
+
+    private static WireBoundingBox ToWire(BoundingBoxDto b) => new(b.X1, b.Y1, b.X2, b.Y2);
+
     private static BoundingBoxDto ToBoundingBox(WireBoundingBox b) => new(b.X1, b.Y1, b.X2, b.Y2);
 
     private static AiClassificationResult ToClassification(WireClassification c) => new(
@@ -317,7 +330,10 @@ public sealed class AiEngineHttpClient(
     private sealed record WireClassifyRequest(
         [property: JsonPropertyName("text")] string Text,
         [property: JsonPropertyName("lines")] IReadOnlyList<string> Lines,
-        [property: JsonPropertyName("has_face")] bool HasFace);
+        [property: JsonPropertyName("has_face")] bool HasFace,
+        [property: JsonPropertyName("pages")] List<WireTextPage> Pages,
+        [property: JsonPropertyName("codes")] List<WireCode> Codes,
+        [property: JsonPropertyName("category")] string? Category);
 
     private sealed record WireClassifyResponse(
         [property: JsonPropertyName("classification")] WireClassification Classification,

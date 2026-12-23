@@ -25,6 +25,7 @@ export const en = {
     IdCard: 'ID card',
     Document: 'Document',
     Form: 'Form',
+    Invoice: 'Invoice',
     Unknown: 'Unknown',
   } as Record<DocumentCategory, string>,
 
@@ -268,7 +269,14 @@ export const en = {
     undo: 'Undo',
     editNamed: (name: string) => `Edit ${name}`,
     /** A name for a field as the reader calls it, or null to make one from its key. */
-    names: {} as Record<string, string>,
+    names: {
+      issuer_tax_id: 'Issuer tax ID (PIB)',
+      buyer_tax_id: 'Buyer tax ID (PIB)',
+      net_amount: 'Net amount',
+      vat_amount: 'VAT',
+      total_amount: 'Total',
+      account: 'Bank account',
+    } as Record<string, string>,
   },
 
   codes: {
@@ -310,6 +318,8 @@ export const en = {
   },
 
   classification: {
+    /** The engine's own words for what it noticed, where they need translating. */
+    signals: {} as Record<string, string>,
     confirmedAs: 'Confirmed by a reviewer as',
     modelReads: (version: string) => `Model ${version} reads this as`,
     whatTipped: 'What tipped it',

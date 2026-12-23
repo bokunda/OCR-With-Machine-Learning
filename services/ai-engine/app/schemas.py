@@ -2,8 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-DocumentCategory = Literal["Unknown", "IdCard", "Document", "Form"]
-TrainableCategory = Literal["IdCard", "Document", "Form"]
+DocumentCategory = Literal["Unknown", "IdCard", "Document", "Form", "Invoice"]
+TrainableCategory = Literal["IdCard", "Document", "Form", "Invoice"]
 
 
 class BoundingBox(BaseModel):
@@ -119,6 +119,11 @@ class ClassifyRequest(BaseModel):
     text: str
     lines: list[str] = Field(default_factory=list)
     has_face: bool = False
+    pages: list[TextPage] = Field(default_factory=list)
+    """The same lines with their places, which fields of invoices are read from."""
+    codes: list[CodeDto] = Field(default_factory=list)
+    category: TrainableCategory | None = None
+    """The type a person confirmed: fields are read for it instead of the predicted one."""
 
 
 class ClassifyResponse(BaseModel):

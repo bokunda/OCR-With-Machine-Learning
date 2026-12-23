@@ -27,6 +27,7 @@ export const sr: Messages = {
     IdCard: 'Lična isprava',
     Document: 'Dokument',
     Form: 'Obrazac',
+    Invoice: 'Faktura ili račun',
     Unknown: 'Nepoznato',
   },
 
@@ -267,6 +268,18 @@ export const sr: Messages = {
     undo: 'Poništi',
     editNamed: (name) => `Izmeni: ${name}`,
     names: {
+      issuer_name: 'Izdavalac',
+      issuer_tax_id: 'PIB izdavaoca',
+      buyer_name: 'Kupac',
+      buyer_tax_id: 'PIB kupca',
+      invoice_number: 'Broj računa',
+      issue_date: 'Datum izdavanja',
+      due_date: 'Rok plaćanja',
+      net_amount: 'Osnovica',
+      vat_amount: 'PDV',
+      total_amount: 'Ukupno',
+      currency: 'Valuta',
+      account: 'Tekući račun',
       document_type: 'Vrsta isprave',
       full_name: 'Ime i prezime',
       document_number: 'Broj isprave',
@@ -327,6 +340,15 @@ export const sr: Messages = {
   },
 
   classification: {
+    signals: {
+      'Empty OCR text': 'Nema teksta',
+      'Portrait face detected on image with minimal text': 'Lice na slici sa malo teksta',
+      'Face detected (+IdCard prior)': 'Lice na slici',
+      'Long prose document (>220 tokens)': 'Dugačak tekst',
+      'Structured key-value form layout detected': 'Raspored kao na obrascu',
+      'Fiscal receipt code found': 'QR kod fiskalnog računa',
+      'Payment code found': 'QR kod za uplatu',
+    },
     confirmedAs: 'Potvrđeni tip',
     modelReads: (version) => `Procena modela ${version}`,
     whatTipped: 'Šta je presudilo',

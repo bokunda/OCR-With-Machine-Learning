@@ -21,19 +21,14 @@ interface ClassificationCardProps {
   onConfirmType: (confirmedType: ConfirmedDocumentCategory) => void | Promise<void>;
 }
 
-const TARGET_CLASSES: ConfirmedDocumentCategory[] = ['IdCard', 'Document', 'Form'];
+const TARGET_CLASSES: ConfirmedDocumentCategory[] = ['IdCard', 'Document', 'Form', 'Invoice'];
 
 function resolveDefaultChoice(
   confirmedType: DocumentCategory | null,
   predictedType: DocumentCategory,
 ): ConfirmedDocumentCategory {
-  if (confirmedType === 'IdCard' || confirmedType === 'Document' || confirmedType === 'Form') {
-    return confirmedType;
-  }
-  if (predictedType === 'IdCard' || predictedType === 'Document' || predictedType === 'Form') {
-    return predictedType;
-  }
-  return 'Document';
+  const known = [confirmedType, predictedType].find((type) => type !== null && type !== 'Unknown');
+  return (known as ConfirmedDocumentCategory | undefined) ?? 'Document';
 }
 
 export function ClassificationCard({
@@ -89,7 +84,7 @@ export function ClassificationCard({
           <ul className="mt-2 flex flex-wrap gap-2 font-mono text-sm">
             {explainability.signals?.map((signal) => (
               <li key={signal} className="border-2 border-ink px-2 py-0.5">
-                {signal}
+                {t.classification.signals[signal] ?? signal}
               </li>
             ))}
             {explainability.topTokens?.map((token) => (

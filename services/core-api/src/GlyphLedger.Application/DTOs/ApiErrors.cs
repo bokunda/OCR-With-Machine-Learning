@@ -68,7 +68,7 @@ public static class ApiErrors
     public static readonly ApiError LinesRequired = new("lines_required", "Lines payload is required.");
     public static readonly ApiError FieldsRequired = new("fields_required", "At least one field is required.");
     public static readonly ApiError TypeInvalid =
-        new("type_invalid", "ConfirmedType must be IdCard, Document, or Form.");
+        new("type_invalid", "ConfirmedType must be IdCard, Document, Form, or Invoice.");
     public static readonly ApiError LineNotFound =
         new("line_not_found", "This line no longer exists. The document may have been read again.");
     public static readonly ApiError ClassifyFailed =

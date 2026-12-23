@@ -425,6 +425,7 @@ public partial class DocumentsAndLockingTests
         Assert.Equal(DocumentCategory.Document, reanalyzed.PredictedType);
         Assert.True(reanalyzed.IsConfirmed);
         Assert.Equal(DocumentCategory.Form, reanalyzed.ConfirmedType);
+        Assert.Equal(DocumentCategory.Form, harness.FakeAi.LastAnalyzeType);
         Assert.Equal("srp", reanalyzed.LanguageHint);
     }
 
@@ -850,16 +851,24 @@ public partial class DocumentsAndLockingTests
         var client = new AiEngineHttpClient(http, NullLogger<AiEngineHttpClient>.Instance);
 
         using var ms = new MemoryStream(ValidPngHeader);
-        var analyzed = await client.AnalyzeDocumentAsync(ms, "card.png", "srp", CancellationToken.None);
+        var analyzed = await client.AnalyzeDocumentAsync(ms, "card.png", "srp", DocumentCategory.Invoice, CancellationToken.None);
         Assert.True(ms.CanRead); // stream left open
         Assert.True(analyzed.HasFace);
         Assert.Equal(DocumentCategory.IdCard, analyzed.Classification.PredictedCategory);
         Assert.Equal("JANE", analyzed.ExtractedFields.GetProperty("full_name").GetString());
         Assert.Contains("language_hint", requests[0].Body);
+        Assert.Contains("Invoice", requests[0].Body);
 
-        var classified = await client.ClassifyTextAsync("form text", ["form text"], false, CancellationToken.None);
+        var classified = await client.ClassifyTextAsync(new AiClassifyRequest(
+            [new DocumentPageDto(1, 1, 1, "", [], [new OcrLineItemDto(Guid.Empty, 1, 0, "form text", "form text", false, 1, 0.1, 0.2, 0.3, 0.4)])],
+            [],
+            false,
+            DocumentCategory.Form), CancellationToken.None);
         Assert.Equal(DocumentCategory.Form, classified.Classification.PredictedCategory);
         Assert.Contains("\"has_face\":false", requests[1].Body);
+        Assert.Contains("\"text\":\"form text\",\"lines\":[\"form text\"]", requests[1].Body);
+        Assert.Contains("\"y2\":0.4", requests[1].Body);
+        Assert.Contains("\"category\":\"Form\"", requests[1].Body);
 
         var al = await client.AddActiveLearningSampleAsync("form text", DocumentCategory.Form, true, true, "user-1", CancellationToken.None);
         Assert.True(al.Retrained);
@@ -1235,8 +1244,10 @@ public partial class DocumentsAndLockingTests
             ExtractedFields: JsonSerializer.SerializeToElement(new { full_name = "JOHN DOE" }),
             OcrEngineUsed: "rapidocr");
 
-        public Task<AiAnalyzeResult> AnalyzeDocumentAsync(Stream fileStream, string fileName, string languageHint, CancellationToken ct)
+        public Task<AiAnalyzeResult> AnalyzeDocumentAsync(
+            Stream fileStream, string fileName, string languageHint, DocumentCategory? confirmedType, CancellationToken ct)
         {
+            LastAnalyzeType = confirmedType;
             if (ThrowOnAnalyze)
             {
                 throw new HttpRequestException("Simulated AI engine offline");
@@ -1250,8 +1261,15 @@ public partial class DocumentsAndLockingTests
             return Task.FromResult(NextAnalyzeResult);
         }
 
-        public Task<AiClassifyResult> ClassifyTextAsync(string fullText, IReadOnlyList<string> lines, bool hasFace, CancellationToken ct)
+        public DocumentCategory? LastAnalyzeType { get; private set; }
+        public AiClassifyRequest? LastClassifyRequest { get; private set; }
+        public object? NextClassifyFields { get; set; }
+
+        public Task<AiClassifyResult> ClassifyTextAsync(AiClassifyRequest request, CancellationToken ct)
         {
+            LastClassifyRequest = request;
+            var hasFace = request.HasFace;
+            var fullText = string.Join("\n", request.Pages.SelectMany(p => p.Lines.Select(l => l.Text)));
             LastClassifyHasFace = hasFace;
             LastClassifyText = fullText;
             var category = hasFace ? DocumentCategory.IdCard : DocumentCategory.Document;
@@ -1262,7 +1280,7 @@ public partial class DocumentsAndLockingTests
                     new Dictionary<string, double> { ["IdCard"] = hasFace ? 0.95 : 0.05, ["Document"] = hasFace ? 0.03 : 0.90, ["Form"] = 0.02 },
                     "v1",
                     new ExplainabilityDto(["edited"], hasFace ? ["Face detected"] : [])),
-                JsonSerializer.SerializeToElement(new { full_text_length = fullText.Length })));
+                JsonSerializer.SerializeToElement(NextClassifyFields ?? new { full_text_length = fullText.Length })));
         }
 
         public Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(

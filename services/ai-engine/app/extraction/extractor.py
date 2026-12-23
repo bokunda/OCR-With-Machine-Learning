@@ -1,8 +1,11 @@
 from collections import Counter
 import re
+from collections.abc import Sequence
 from typing import Any
 
+from app.extraction.invoice import PlacedLine, extract_invoice, lines_without_places
 from app.ml.normalizer import STOPWORDS, normalize_text
+from app.schemas import CodeDto
 
 # OCR often drops spaces ("DOB08/31/1978", "March10,2026"), so numeric dates may directly follow a letter.
 _DATE_RE = re.compile(
@@ -211,8 +214,16 @@ def _extract_document(lines: list[str], full_text: str, entities: dict[str, list
     }
 
 
-def extract_fields(category: str, full_text: str, lines: list[str]) -> dict[str, Any]:
+def extract_fields(
+    category: str,
+    full_text: str,
+    lines: list[str],
+    placed_lines: list[PlacedLine] | None = None,
+    codes: Sequence[CodeDto] = (),
+) -> dict[str, Any]:
     """Extract category-specific structured fields from OCR text and lines."""
+    if category == "Invoice":
+        return extract_invoice(placed_lines or lines_without_places(lines or full_text.splitlines()), codes)
     entities = _extract_common_entities(full_text)
     if category == "IdCard":
         return _extract_id_card(full_text, lines, entities["dates"])

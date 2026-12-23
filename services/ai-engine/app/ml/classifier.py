@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Collection
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
 from sklearn.svm import LinearSVC
 
+from app.ml.folding import fold_text
 from app.ml.normalizer import normalize_text
 from app.schemas import (
     ActiveLearningSampleResult,
@@ -27,13 +29,28 @@ from app.schemas import (
     TrainableCategory,
 )
 
-LABELS: list[str] = ["IdCard", "Document", "Form"]
+LABELS: list[str] = ["IdCard", "Document", "Form", "Invoice"]
 _VERSION_MODEL_RE = re.compile(r"^model_v(\d+)\.joblib$")
 _KV_LINE_RE = re.compile(r"^\s*[^:\n]{2,40}:\s+\S+")
 
 
 def _content_hash(normalized_text: str) -> str:
     return hashlib.sha256(normalized_text.encode("utf-8")).hexdigest()
+
+
+# Photographed cards often yield only a few unreadable words. That there are so few is a clue in itself.
+_SHORT_TEXT_WORDS = 6
+_SHORT_TEXT_TOKEN = "shorttextmark"
+
+
+def _prepare_for_model(normalized_text: str) -> str:
+    """Folded, so that an example in Cyrillic also teaches the same words in Latin, with or without diacritics."""
+    text = fold_text(normalized_text)
+    return f"{text} {_SHORT_TEXT_TOKEN}" if len(text.split()) < _SHORT_TEXT_WORDS else text
+
+
+def _new_vectorizer() -> TfidfVectorizer:
+    return TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=12000, preprocessor=_prepare_for_model)
 
 
 class DocumentClassifier:
@@ -129,14 +146,18 @@ class DocumentClassifier:
             return self.load_or_train()
 
     def load_or_train(self) -> ModelMetrics:
-        """Load the latest persisted model version from models_dir, or train v1 if none exists."""
+        """
+        Load the latest persisted model version from models_dir, or train one if there is none or it was made for other
+        categories. What people confirmed is kept apart from the model, so it survives that.
+        """
         with self._lock:
             latest = self._find_latest_version()
             if latest is not None:
-                model_path = self.models_dir / f"model_v{latest}.joblib"
                 metrics_path = self.models_dir / f"metrics_v{latest}.json"
-                bundle = joblib.load(model_path)
                 metrics = ModelMetrics.model_validate_json(metrics_path.read_text(encoding="utf-8"))
+                if metrics.labels != LABELS:
+                    return self.train_and_evaluate()
+                bundle = joblib.load(self.models_dir / f"model_v{latest}.joblib")
                 self._vectorizer = bundle["vectorizer"]
                 self._classifier = bundle["classifier"]
                 self._metrics = metrics
@@ -152,7 +173,7 @@ class DocumentClassifier:
             cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
             eval_pipeline = Pipeline(
                 [
-                    ("tfidf", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=12000)),
+                    ("tfidf", _new_vectorizer()),
                     ("clf", LinearSVC(class_weight="balanced", C=1.0, random_state=42)),
                 ]
             )
@@ -176,7 +197,7 @@ class DocumentClassifier:
 
             class_counts = {label: int(sum(1 for label_y in y if label_y == label)) for label in LABELS}
 
-            vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, max_features=12000)
+            vectorizer = _new_vectorizer()
             X_all = vectorizer.fit_transform(texts)
             calibrated_clf = CalibratedClassifierCV(
                 LinearSVC(class_weight="balanced", C=1.0, random_state=42),
@@ -255,8 +276,9 @@ class DocumentClassifier:
         scored: list[tuple[float, str]] = []
         for idx in active_indices:
             weight = float(mean_coef[idx])
-            if weight > 0.0:
-                scored.append((weight, str(feature_names[idx])))
+            token = str(feature_names[idx])
+            if weight > 0.0 and _SHORT_TEXT_TOKEN not in token:
+                scored.append((weight, token))
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return [tok for _, tok in scored[:limit]]
@@ -267,6 +289,7 @@ class DocumentClassifier:
         has_face: bool = False,
         line_count: int = 0,
         kv_line_ratio: float = 0.0,
+        code_kinds: Collection[str] = (),
     ) -> ClassificationResult:
         """Predict document category with multimodal priors and token-level explainability."""
         with self._lock:
@@ -276,11 +299,13 @@ class DocumentClassifier:
             model_version = self._metrics.model_version
 
             normalized_text = normalize_text(raw_text)
+            has_receipt_code = "fiscal_receipt" in code_kinds
+            has_payment_code = "payment" in code_kinds
             if normalized_text == "" and not has_face:
                 return ClassificationResult(
                     predicted_category="Unknown",
                     confidence=0.0,
-                    probabilities={"IdCard": 0.0, "Document": 0.0, "Form": 0.0},
+                    probabilities=dict.fromkeys(LABELS, 0.0),
                     model_version=model_version,
                     explainability=ExplainabilityInfo(
                         top_tokens=[],
@@ -292,7 +317,7 @@ class DocumentClassifier:
                 return ClassificationResult(
                     predicted_category="IdCard",
                     confidence=0.55,
-                    probabilities={"IdCard": 0.55, "Document": 0.225, "Form": 0.225},
+                    probabilities={label: 0.55 if label == "IdCard" else 0.15 for label in LABELS},
                     model_version=model_version,
                     explainability=ExplainabilityInfo(
                         top_tokens=[],
@@ -313,9 +338,18 @@ class DocumentClassifier:
                 signals.append("Long prose document (>220 tokens)")
 
             colon_kv_count = sum(1 for ln in raw_text.splitlines() if _KV_LINE_RE.match(ln))
-            if (kv_line_ratio >= 0.25 or colon_kv_count >= 4) and not has_face:
+            is_key_value_layout = kv_line_ratio >= 0.25 or colon_kv_count >= 4
+            # Invoices have such lines too, so the layout must not outvote words that say invoice.
+            if is_key_value_layout and not has_face and max(scores, key=lambda k: scores[k]) != "Invoice":
                 scores["Form"] += 0.15
                 signals.append("Structured key-value form layout detected")
+
+            if has_receipt_code:
+                scores["Invoice"] += 1.0
+                signals.append("Fiscal receipt code found")
+            elif has_payment_code:
+                scores["Invoice"] += 0.35
+                signals.append("Payment code found")
 
             total = sum(scores.values())
             probabilities = {k: (v / total if total > 0 else 0.0) for k, v in scores.items()}

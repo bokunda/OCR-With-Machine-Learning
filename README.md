@@ -131,7 +131,7 @@ sequenceDiagram
     UI->>API: GET /api/review, then POST /api/review/{lineId} (Confirm or Correct Unsure Lines)
     UI->>API: PUT /api/documents/{id}/lines (Human OCR Line Corrections)
     API->>AI: POST /v1/classify (Re-score Edited Text + Persisted HasFace)
-    UI->>API: POST /api/documents/{id}/confirm-type (IdCard | Document | Form)
+    UI->>API: POST /api/documents/{id}/confirm-type (IdCard | Document | Form | Invoice)
     API->>AI: POST /v1/active-learning/samples (SHA-256 Deduplication + Auto-Retrain Every 5 Samples)
     AI-->>API: ActiveLearningResult (Accepted / Deduplicated / ModelVersion)
 ```
@@ -157,6 +157,7 @@ sequenceDiagram
 ### 2. Local-CPU Python Document AI & Active Learning Engine (`services/ai-engine`)
 - **Zero-API-Key Multimodal Pipeline:** Combines `PyMuPDF` multi-page PDF rasterization, OpenCV CLAHE contrast enhancement, mild skew correction, frontal face detection, and dual-engine OCR (`RapidOCR` ONNX PaddleOCR + `Tesseract` Cyrillic/Latin support).
 - **Explainable Multimodal Classification:** Fuses calibrated TF-IDF + `LinearSVC` probabilities (`Macro-F1 ~ 0.96` on 5-fold stratified CV) with visual face priors and key-value layout density, returning both calibrated class probabilities and top linear SVM feature weights + structural signal chips (`ExplainabilityInfo`).
+- **Invoices, Bills and Receipts:** A type of their own, in Serbian (both scripts) and English. Issuer and buyer with tax IDs, number, dates, net, VAT, total, currency and account are read from where they stand on the page; check digits and sums are verified, a QR code beats recognized text, and a doubtful value stays empty. A folder's Excel file gets an "Invoices" sheet with real dates and numbers.
 - **QR Codes and Barcodes:** Codes are read and marked on the page (`zxing-cpp`). NBS IPS payment codes show the account, payee, amount and reference with their check digits verified; Serbian fiscal receipts show the amount, time and number held in the code itself. The server never opens an address from a code.
 - **Class-Aware Key-Value Extraction:** Automatically extracts structured fields tailored to the predicted class (`IdCard`: full name, document number, DOB, expiry date; `Form`: form title, `Label: Value` pairs, dates, emails, phone numbers, monetary amounts; `Document`: title, word count, reading time, top keywords, entities).
 - **Leak-Free Active Learning:** Normalizes submitted text and computes `SHA-256` content digests against all seed and active-learning samples so repeated confirmations never inflate cross-validation metrics.

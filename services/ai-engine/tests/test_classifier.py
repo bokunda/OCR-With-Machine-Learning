@@ -27,17 +27,18 @@ def test_load_or_train_on_real_seed_dataset(tmp_path: Path):
 
     assert isinstance(metrics, ModelMetrics)
     assert metrics.model_version == "v1"
-    assert metrics.total_samples == 445
-    assert metrics.seed_samples == 445
+    assert metrics.total_samples == 511
+    assert metrics.seed_samples == 511
     assert metrics.active_learning_samples == 0
-    assert metrics.labels == ["IdCard", "Document", "Form"]
-    assert metrics.class_counts == {"IdCard": 156, "Document": 192, "Form": 97}
-    assert metrics.macro_f1 >= 0.85
-    assert metrics.accuracy >= 0.85
-    assert len(metrics.confusion_matrix) == 3
-    assert all(len(row) == 3 for row in metrics.confusion_matrix)
-    assert sum(sum(row) for row in metrics.confusion_matrix) == 445
-    assert set(metrics.per_class.keys()) == {"IdCard", "Document", "Form"}
+    assert metrics.labels == ["IdCard", "Document", "Form", "Invoice"]
+    assert metrics.class_counts == {"IdCard": 164, "Document": 208, "Form": 70, "Invoice": 69}
+    assert metrics.macro_f1 >= 0.92
+    assert metrics.accuracy >= 0.92
+    assert metrics.per_class["Invoice"].f1 >= 0.95
+    assert len(metrics.confusion_matrix) == 4
+    assert all(len(row) == 4 for row in metrics.confusion_matrix)
+    assert sum(sum(row) for row in metrics.confusion_matrix) == 511
+    assert set(metrics.per_class.keys()) == {"IdCard", "Document", "Form", "Invoice"}
     assert len(metrics.history) == 1
     assert metrics.history[0].model_version == "v1"
 
@@ -59,13 +60,13 @@ def test_predict_empty_text_without_and_with_face(tmp_path: Path):
     assert isinstance(res_no_face, ClassificationResult)
     assert res_no_face.predicted_category == "Unknown"
     assert res_no_face.confidence == 0.0
-    assert res_no_face.probabilities == {"IdCard": 0.0, "Document": 0.0, "Form": 0.0}
+    assert res_no_face.probabilities == {"IdCard": 0.0, "Document": 0.0, "Form": 0.0, "Invoice": 0.0}
     assert "Empty OCR text" in res_no_face.explainability.signals
 
     res_with_face = clf.predict("", has_face=True)
     assert res_with_face.predicted_category == "IdCard"
     assert res_with_face.confidence == pytest.approx(0.55)
-    assert res_with_face.probabilities == {"IdCard": 0.55, "Document": 0.225, "Form": 0.225}
+    assert res_with_face.probabilities == {"IdCard": 0.55, "Document": 0.15, "Form": 0.15, "Invoice": 0.15}
     assert "Portrait face detected on image with minimal text" in res_with_face.explainability.signals
 
 
@@ -114,7 +115,7 @@ def test_predict_unknown_when_max_probability_below_threshold(tmp_path: Path, mo
     monkeypatch.setattr(
         clf,
         "_predict_base_probabilities",
-        lambda norm_text: {"IdCard": 0.34, "Document": 0.33, "Form": 0.33},
+        lambda norm_text: {"IdCard": 0.27, "Document": 0.25, "Form": 0.24, "Invoice": 0.24},
     )
     res = clf.predict("ambiguous short sample text", has_face=False)
     assert res.predicted_category == "Unknown"
@@ -160,7 +161,7 @@ def test_active_learning_deduplication_and_retrain_version_increment(tmp_path: P
     assert (tmp_path / "models" / "model_v2.joblib").exists()
     metrics_v2_data = json.loads((tmp_path / "models" / "metrics_v2.json").read_text(encoding="utf-8"))
     assert metrics_v2_data["model_version"] == "v2"
-    assert metrics_v2_data["total_samples"] == 447
+    assert metrics_v2_data["total_samples"] == 513
     assert metrics_v2_data["active_learning_samples"] == 2
     assert len(metrics_v2_data["history"]) == 2
     assert [h["model_version"] for h in metrics_v2_data["history"]] == ["v1", "v2"]
@@ -169,7 +170,7 @@ def test_active_learning_deduplication_and_retrain_version_increment(tmp_path: P
     clf2 = _make_classifier(tmp_path, auto_retrain_every=2)
     loaded = clf2.load_or_train()
     assert loaded.model_version == "v2"
-    assert loaded.total_samples == 447
+    assert loaded.total_samples == 513
 
 
 def test_active_learning_relabel_replaces_earlier_category(tmp_path: Path):
@@ -203,3 +204,43 @@ def test_remove_active_learning_samples_forgets_only_one_source(tmp_path: Path):
     reloaded = _make_classifier(tmp_path)
     assert reloaded.add_active_learning_sample("kept sample about something", "Document").deduplicated is True
     assert reloaded.add_active_learning_sample("visitor sample about nothing", "Form").accepted is True
+
+
+def test_model_made_for_other_categories_is_trained_again_and_keeps_confirmations(tmp_path: Path):
+    clf = _make_classifier(tmp_path)
+    clf.add_active_learning_sample("kept sample about something", "Form", source="user")
+    clf.train_and_evaluate()
+    metrics_path = tmp_path / "models" / "metrics_v2.json"
+    old = json.loads(metrics_path.read_text(encoding="utf-8"))
+    old["labels"] = ["IdCard", "Document", "Form"]
+    metrics_path.write_text(json.dumps(old), encoding="utf-8")
+
+    metrics = _make_classifier(tmp_path).load_or_train()
+    assert metrics.model_version == "v3"
+    assert metrics.labels == ["IdCard", "Document", "Form", "Invoice"]
+    assert metrics.active_learning_samples == 1
+
+
+def test_serbian_papers_are_told_apart_in_either_script(tmp_path: Path):
+    clf = _make_classifier(tmp_path)
+    invoice = "Faktura broj 12 Prodavac Kupac PIB Osnovica PDV 20% Ukupno za plaćanje Rok plaćanja"
+    papers = {
+        "Invoice": [invoice, "Фактура број 12 Продавац Купац ПИБ Основица ПДВ 20% Укупно за плаћање Рок плаћања"],
+        "Document": ["Ugovor o radu. Poslodavac i zaposleni su saglasni da zaposleni zasniva radni odnos. Član 1."],
+        "IdCard": ["РЕПУБЛИКА СРБИЈА ЛИЧНА КАРТА Презиме Име Датум рођења Важи до"],
+        "Form": ["Zahtev za upis podaci o podnosiocu zahteva ime i prezime JMBG adresa potpis podnosioca"],
+    }
+    for category, texts in papers.items():
+        for text in texts:
+            assert clf.predict(text).predicted_category == category, text
+
+    # Labels with values are how forms look, but an invoice stays an invoice.
+    assert clf.predict(invoice, kv_line_ratio=0.8).predicted_category == "Invoice"
+
+
+def test_codes_say_that_it_is_a_bill(tmp_path: Path):
+    clf = _make_classifier(tmp_path)
+    receipt = clf.predict("sreta kafa sok", code_kinds={"fiscal_receipt"})
+    assert receipt.predicted_category == "Invoice"
+    assert "Fiscal receipt code found" in receipt.explainability.signals
+    assert not any("mark" in token for token in receipt.explainability.top_tokens)

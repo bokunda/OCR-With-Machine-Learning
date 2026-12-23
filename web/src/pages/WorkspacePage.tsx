@@ -21,7 +21,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-const TYPE_FILTERS = ['ALL', 'IdCard', 'Document', 'Form', 'Unknown'] as const;
+const TYPE_FILTERS = ['ALL', 'IdCard', 'Document', 'Form', 'Invoice', 'Unknown'] as const;
 
 export function WorkspacePage() {
   const t = useT();

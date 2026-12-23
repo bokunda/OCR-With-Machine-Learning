@@ -18,6 +18,18 @@ function formatFieldLabel(t: Messages, key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Dates and amounts are stored as 2026-02-03 and 120000.00; people read them the way their language writes them. */
+function readable(t: Messages, name: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  if (name.endsWith('_amount') && /^-?\d+\.\d{2}$/.test(value)) {
+    return Number(value).toLocaleString(t.locale, { minimumFractionDigits: 2 });
+  }
+  if (name.endsWith('_date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return new Date(`${value}T12:00:00`).toLocaleDateString(t.locale);
+  }
+  return value;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -130,7 +142,7 @@ export function ExtractedFieldsPanel({
               ) : (
                 <div className="flex items-baseline justify-between gap-4">
                   <div className="min-w-0">
-                    <FieldValue value={value} />
+                    <FieldValue value={readable(t, key, value)} />
                     {isCorrected && (
                       <p className="text-sm text-soft">
                         {t.fields.corrected}{' '}

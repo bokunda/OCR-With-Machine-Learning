@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using ClosedXML.Excel;
 using GlyphLedger.Application.DTOs;
+using GlyphLedger.Domain.Entities;
 
 namespace GlyphLedger.Infrastructure.Documents;
 
@@ -118,12 +119,102 @@ public static class DocumentExporter
         sheet.Column(Array.IndexOf(FixedColumns, "Confidence") + 1).Style.NumberFormat.Format = "0.0%";
         sheet.Column(Array.IndexOf(FixedColumns, "Added") + 1).Style.DateFormat.Format = "yyyy-mm-dd";
         sheet.Columns().Width = 24;
+        AddInvoicesSheet(workbook, documents);
         workbook.Properties.Title = folderName;
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
     }
+
+    private static readonly (string Header, string Field)[] InvoiceColumns =
+    [
+        ("Issuer", "issuer_name"),
+        ("Issuer tax ID", "issuer_tax_id"),
+        ("Buyer", "buyer_name"),
+        ("Buyer tax ID", "buyer_tax_id"),
+        ("Invoice number", "invoice_number"),
+        ("Issued", "issue_date"),
+        ("Due", "due_date"),
+        ("Net", "net_amount"),
+        ("VAT", "vat_amount"),
+        ("Total", "total_amount"),
+        ("Currency", "currency"),
+        ("Account", "account"),
+    ];
+
+    /// <summary>Invoices on their own, with dates and amounts Excel can sort and add up.</summary>
+    private static void AddInvoicesSheet(XLWorkbook workbook, IReadOnlyList<DocumentDetailDto> documents)
+    {
+        var invoices = documents
+            .Where(d => (d.ConfirmedType ?? d.PredictedType) == DocumentCategory.Invoice
+                && d.ExtractedFields.ValueKind == JsonValueKind.Object)
+            .ToList();
+        if (invoices.Count == 0)
+        {
+            return;
+        }
+
+        var sheet = workbook.AddWorksheet("Invoices");
+        sheet.Cell(1, 1).Value = "File";
+        for (var column = 0; column < InvoiceColumns.Length; column++)
+        {
+            var (header, field) = InvoiceColumns[column];
+            sheet.Cell(1, column + 2).Value = header;
+            for (var row = 0; row < invoices.Count; row++)
+            {
+                var text = invoices[row].ExtractedFields.TryGetProperty(field, out var value) ? FieldText(value) : string.Empty;
+                sheet.Cell(row + 2, column + 2).Value =
+                    field.EndsWith("_amount", StringComparison.Ordinal) && ParseAmount(text) is { } amount ? amount
+                    : field.EndsWith("_date", StringComparison.Ordinal) && ParseDate(text) is { } date ? date
+                    : text.Length > 0 ? TruncateForExcel(text) : Blank.Value;
+            }
+
+            if (field.EndsWith("_amount", StringComparison.Ordinal))
+            {
+                sheet.Column(column + 2).Style.NumberFormat.Format = "#,##0.00";
+            }
+            else if (field.EndsWith("_date", StringComparison.Ordinal))
+            {
+                sheet.Column(column + 2).Style.DateFormat.Format = "yyyy-mm-dd";
+            }
+        }
+
+        for (var row = 0; row < invoices.Count; row++)
+        {
+            sheet.Cell(row + 2, 1).Value = invoices[row].OriginalFileName;
+        }
+
+        sheet.Row(1).Style.Font.Bold = true;
+        sheet.SheetView.FreezeRows(1);
+        sheet.Columns().Width = 20;
+    }
+
+    /// <summary>"1234.50" as extracted, or the way a person typed it: "1.234,50", "1 234,50", "1,234.50".</summary>
+    public static decimal? ParseAmount(string text)
+    {
+        var compact = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        var lastSeparator = compact.LastIndexOfAny([',', '.']);
+        // Three digits after the only separator are thousands: "12.000".
+        var hasDecimals = lastSeparator >= 0 && compact.Length - lastSeparator - 1 != 3;
+        var whole = (hasDecimals ? compact[..lastSeparator] : compact).Replace(",", string.Empty).Replace(".", string.Empty);
+        return decimal.TryParse(
+            hasDecimals ? $"{whole}.{compact[(lastSeparator + 1)..]}" : whole,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out var amount)
+            ? amount
+            : null;
+    }
+
+    public static DateTime? ParseDate(string text) => DateTime.TryParseExact(
+        string.Concat(text.Where(c => !char.IsWhiteSpace(c))).TrimEnd('.'),
+        ["yyyy-MM-dd", "d.M.yyyy", "d/M/yyyy", "d-M-yyyy"],
+        CultureInfo.InvariantCulture,
+        DateTimeStyles.None,
+        out var date)
+        ? date
+        : null;
 
     private static IEnumerable<IReadOnlyList<object>> BuildTable(IReadOnlyList<DocumentDetailDto> documents)
     {

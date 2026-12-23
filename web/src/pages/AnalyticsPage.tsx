@@ -68,7 +68,7 @@ export function AnalyticsPage() {
     );
   }
 
-  const labels = metrics?.labels?.length ? metrics.labels : ['IdCard', 'Document', 'Form'];
+  const labels = metrics?.labels?.length ? metrics.labels : ['IdCard', 'Document', 'Form', 'Invoice'];
   const matrix = labels.map((_, row) => labels.map((_, col) => metrics?.confusionMatrix?.[row]?.[col] ?? 0));
   const correct = matrix.reduce((sum, row, idx) => sum + row[idx], 0);
   const tested = matrix.flat().reduce((sum, count) => sum + count, 0);

@@ -1,6 +1,9 @@
 using System.Net.Http.Json;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
+using GlyphLedger.Domain.Entities;
+using GlyphLedger.Infrastructure.Documents;
+using ClosedXML.Excel;
 
 namespace GlyphLedger.Tests;
 
@@ -43,4 +46,65 @@ public partial class DocumentsAndLockingTests
         Assert.Contains("- **QR Code, page 1:** K:PR|R:1", markdown);
         Assert.Contains("  - Account: 160-1-54", markdown);
     }
+
+    [Fact]
+    public async Task ConfirmingInvoice_ReadsItsFields_AndExportsThemAsRealValues()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("invoices", "invoices@glyphledger.local");
+        var folder = await harness.CreateFolderAsync("Invoices");
+        var doc = await UploadReadingAsync(harness, folder.Id, ("Faktura 12/2026", 0.99));
+        await harness.Client.PostAsync($"/api/documents/{doc.Id}/lock", null);
+
+        harness.FakeAi.NextClassifyFields = new
+        {
+            issuer_name = "=Primer d.o.o.",
+            invoice_number = "12/2026",
+            issue_date = "2026-02-03",
+            due_date = (string?)null,
+            net_amount = "1000.00",
+            total_amount = "1200.00"
+        };
+        var confirm = await harness.Client.PostAsJsonAsync(
+            $"/api/documents/{doc.Id}/confirm-type", new { confirmedType = "Invoice" }, JsonOptions);
+        var confirmed = (await confirm.Content.ReadFromJsonAsync<ConfirmTypeResponse>(JsonOptions))!.Document;
+
+        Assert.Equal(DocumentCategory.Invoice, harness.FakeAi.LastClassifyRequest!.ConfirmedType);
+        Assert.Equal("Faktura 12/2026", harness.FakeAi.LastClassifyRequest.Pages[0].Lines[0].Text);
+        Assert.Equal("12/2026", confirmed.ExtractedFields.GetProperty("invoice_number").GetString());
+        // What the model thought stays on record next to what the person said.
+        Assert.Equal(DocumentCategory.IdCard, confirmed.PredictedType);
+
+        await harness.Client.PutAsJsonAsync(
+            $"/api/documents/{doc.Id}/fields",
+            new { fields = new Dictionary<string, string> { ["total_amount"] = "1.250,50", ["due_date"] = "5. 3. 2026." } });
+
+        await using var stream = await harness.Client.GetStreamAsync($"/api/folders/{folder.Id}/export?format=xlsx");
+        using var copy = new MemoryStream();
+        await stream.CopyToAsync(copy);
+        using var workbook = new XLWorkbook(copy);
+        var sheet = workbook.Worksheet("Invoices");
+        var headers = sheet.Row(1).CellsUsed().ToDictionary(c => c.GetString(), c => c.Address.ColumnNumber);
+        IXLCell Cell(string header) => sheet.Cell(2, headers[header]);
+        Assert.Equal("=Primer d.o.o.", Cell("Issuer").GetString());
+        Assert.False(Cell("Issuer").HasFormula);
+        Assert.Equal(new DateTime(2026, 2, 3), Cell("Issued").GetDateTime());
+        Assert.Equal(new DateTime(2026, 3, 5), Cell("Due").GetDateTime());
+        Assert.Equal(1000d, Cell("Net").GetDouble());
+        Assert.Equal(1250.5d, Cell("Total").GetDouble());
+        Assert.True(Cell("VAT").IsEmpty());
+    }
+
+    [Theory]
+    [InlineData("1234.50", 1234.5)]
+    [InlineData("1.234,50", 1234.5)]
+    [InlineData("1 234,50", 1234.5)]
+    [InlineData("1,234.50", 1234.5)]
+    [InlineData("12.000", 12000d)]
+    [InlineData("12,5", 12.5)]
+    [InlineData("-30,00", -30d)]
+    [InlineData("oko 100", null)]
+    [InlineData("", null)]
+    public void TypedAmounts_AreUnderstood(string text, double? expected) =>
+        Assert.Equal((decimal?)expected, DocumentExporter.ParseAmount(text));
 }

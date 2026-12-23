@@ -44,6 +44,13 @@ public record AiAnalyzeResult(
     JsonElement ExtractedFields,
     string OcrEngineUsed);
 
+/// <param name="ConfirmedType">Fields are read for this type, when a person confirmed one, instead of the predicted.</param>
+public record AiClassifyRequest(
+    IReadOnlyList<DocumentPageDto> Pages,
+    IReadOnlyList<DocumentCodeDto> Codes,
+    bool HasFace,
+    DocumentCategory? ConfirmedType);
+
 public record AiClassifyResult(
     AiClassificationResult Classification,
     JsonElement ExtractedFields);
@@ -54,13 +61,10 @@ public interface IAiEngineClient
         Stream fileStream,
         string fileName,
         string languageHint,
+        DocumentCategory? confirmedType,
         CancellationToken ct);
 
-    Task<AiClassifyResult> ClassifyTextAsync(
-        string fullText,
-        IReadOnlyList<string> lines,
-        bool hasFace,
-        CancellationToken ct);
+    Task<AiClassifyResult> ClassifyTextAsync(AiClassifyRequest request, CancellationToken ct);
 
     /// <summary>The original file as a PDF whose text, taken from the pages' lines, can be searched and copied.</summary>
     Task<byte[]> BuildSearchablePdfAsync(

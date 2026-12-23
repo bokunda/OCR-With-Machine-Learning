@@ -143,43 +143,6 @@ public static class DocumentPipelineMapper
 
         var (extractedFields, correctedFields) = ApplyFieldCorrections(doc);
 
-        var linesByPage = doc.Lines
-            .OrderBy(l => l.PageNumber)
-            .ThenBy(l => l.LineIndex)
-            .GroupBy(l => l.PageNumber)
-            .ToDictionary(
-                g => g.Key,
-                g => (IReadOnlyList<OcrLineItemDto>)g.Select(l => new OcrLineItemDto(
-                    l.Id,
-                    l.PageNumber,
-                    l.LineIndex,
-                    l.Text,
-                    l.OriginalText,
-                    l.IsReviewed,
-                    l.Confidence,
-                    l.X1,
-                    l.Y1,
-                    l.X2,
-                    l.Y2)).ToList());
-
-        var pageDtos = doc.Pages
-            .OrderBy(p => p.PageNumber)
-            .Select(p =>
-            {
-                var faceBoxes = DeserializeOrDefault(
-                    p.FaceBoxesJson,
-                    static () => new List<BoundingBoxDto>());
-                var pageLines = linesByPage.GetValueOrDefault(p.PageNumber, []);
-                return new DocumentPageDto(
-                    PageNumber: p.PageNumber,
-                    Width: p.Width,
-                    Height: p.Height,
-                    ImageUrl: $"/api/documents/{doc.Id}/pages/{p.PageNumber}/image",
-                    FaceBoxes: faceBoxes,
-                    Lines: pageLines);
-            })
-            .ToList();
-
         return new DocumentDetailDto(
             Id: doc.Id,
             FolderId: doc.FolderId,
@@ -208,9 +171,52 @@ public static class DocumentPipelineMapper
             UploadedByUsername: doc.UploadedByUser?.Username ?? string.Empty,
             CreatedAtUtc: doc.CreatedAtUtc,
             UpdatedAtUtc: doc.UpdatedAtUtc,
-            Pages: pageDtos,
-            Codes: DeserializeOrDefault(doc.CodesJson, static () => new List<DocumentCodeDto>()));
+            Pages: ToPageDtos(doc),
+            Codes: ReadCodes(doc));
     }
+
+    public static List<DocumentPageDto> ToPageDtos(Document doc)
+    {
+        var linesByPage = doc.Lines
+            .OrderBy(l => l.PageNumber)
+            .ThenBy(l => l.LineIndex)
+            .GroupBy(l => l.PageNumber)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<OcrLineItemDto>)g.Select(l => new OcrLineItemDto(
+                    l.Id,
+                    l.PageNumber,
+                    l.LineIndex,
+                    l.Text,
+                    l.OriginalText,
+                    l.IsReviewed,
+                    l.Confidence,
+                    l.X1,
+                    l.Y1,
+                    l.X2,
+                    l.Y2)).ToList());
+
+        return doc.Pages
+            .OrderBy(p => p.PageNumber)
+            .Select(p =>
+            {
+                var faceBoxes = DeserializeOrDefault(
+                    p.FaceBoxesJson,
+                    static () => new List<BoundingBoxDto>());
+                var pageLines = linesByPage.GetValueOrDefault(p.PageNumber, []);
+                return new DocumentPageDto(
+                    PageNumber: p.PageNumber,
+                    Width: p.Width,
+                    Height: p.Height,
+                    ImageUrl: $"/api/documents/{doc.Id}/pages/{p.PageNumber}/image",
+                    FaceBoxes: faceBoxes,
+                    Lines: pageLines);
+            })
+            .ToList();
+    }
+
+    public static List<DocumentCodeDto> ReadCodes(Document doc) =>
+        DeserializeOrDefault(doc.CodesJson, static () => new List<DocumentCodeDto>());
 
     public static Dictionary<string, string> ReadFieldCorrections(Document doc) =>
         DeserializeOrDefault(doc.FieldCorrectionsJson, static () => new Dictionary<string, string>());

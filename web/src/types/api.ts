@@ -1,5 +1,5 @@
-export type DocumentCategory = 'Unknown' | 'IdCard' | 'Document' | 'Form';
-export type ConfirmedDocumentCategory = 'IdCard' | 'Document' | 'Form';
+export type DocumentCategory = 'Unknown' | ConfirmedDocumentCategory;
+export type ConfirmedDocumentCategory = 'IdCard' | 'Document' | 'Form' | 'Invoice';
 export type DocumentStatus = 'Pending' | 'Processing' | 'Ready' | 'Failed';
 export type LanguageHint = 'auto' | 'eng' | 'srp_latn' | 'srp' | 'multilingual';
 
