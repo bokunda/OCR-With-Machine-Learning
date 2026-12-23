@@ -5,10 +5,7 @@ import cv2
 import numpy as np
 
 from app.schemas import BoundingBox
-
-
-def _clamp01(value: float) -> float:
-    return max(0.0, min(1.0, float(value)))
+from app.vision.geometry import clamp01
 
 
 def _iou(box_a: tuple[int, int, int, int], box_b: tuple[int, int, int, int]) -> float:
@@ -81,10 +78,10 @@ class FaceDetector:
 
         return [
             BoundingBox(
-                x1=_clamp01(x1 / w),
-                y1=_clamp01(y1 / h),
-                x2=_clamp01(x2 / w),
-                y2=_clamp01(y2 / h),
+                x1=clamp01(x1 / w),
+                y1=clamp01(y1 / h),
+                x2=clamp01(x2 / w),
+                y2=clamp01(y2 / h),
             )
             for x1, y1, x2, y2 in kept
         ]

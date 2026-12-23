@@ -870,6 +870,101 @@ public class DocumentsAndLockingTests
     }
 
     [Fact]
+    public async Task AiEngineHttpClient_SurfacesTimeoutAndMalformedPayloadAsHttpRequestException()
+    {
+        using var slowHttp = new HttpClient(new HangingHttpMessageHandler())
+        {
+            BaseAddress = new Uri("http://ai-engine.local/"),
+            Timeout = TimeSpan.FromMilliseconds(50)
+        };
+        var slowClient = new AiEngineHttpClient(slowHttp, NullLogger<AiEngineHttpClient>.Instance);
+        await Assert.ThrowsAsync<HttpRequestException>(() => slowClient.GetMetricsAsync(CancellationToken.None));
+
+        using var brokenHttp = new HttpClient(new StubHttpMessageHandler(_ => Task.FromResult(JsonResponse("{not json"))))
+        {
+            BaseAddress = new Uri("http://ai-engine.local/")
+        };
+        var brokenClient = new AiEngineHttpClient(brokenHttp, NullLogger<AiEngineHttpClient>.Instance);
+        await Assert.ThrowsAsync<HttpRequestException>(() => brokenClient.GetMetricsAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Upload_FileRejectedByAiEngine_Returns400_AndBatchLeavesNothingBehind()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("batch_user", "batch@documind.local");
+        var folder = await harness.CreateFolderAsync("Batch");
+        harness.FakeAi.AnalyzeFailure = name => name == "locked.pdf"
+            ? new HttpRequestException("PDF is encrypted", null, HttpStatusCode.BadRequest)
+            : null;
+
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(folder.Id.ToString()), "folderId");
+        form.Add(new ByteArrayContent(ValidPngHeader), "files", "good.png");
+        form.Add(new ByteArrayContent(ValidPdfHeader), "files", "locked.pdf");
+
+        var resp = await harness.Client.PostAsync("/api/documents", form);
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        Assert.Contains("locked.pdf", await resp.Content.ReadAsStringAsync());
+
+        using var scope = harness.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DocuMindDbContext>();
+        Assert.Equal(0, await db.Documents.CountAsync());
+        Assert.Empty(Directory.GetFiles(harness.StorageRoot, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Upload_AiEngineOffline_Returns502_AndOverlongHintReturns400()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("offline_user", "offline@documind.local");
+        var folder = await harness.CreateFolderAsync("Offline");
+
+        var hintResp = await harness.UploadAsync(folder.Id, "a.png", "image/png", ValidPngHeader, new string('x', 33));
+        Assert.Equal(HttpStatusCode.BadRequest, hintResp.StatusCode);
+
+        harness.FakeAi.ThrowOnAnalyze = true;
+        var offlineResp = await harness.UploadAsync(folder.Id, "a.png", "image/png", ValidPngHeader);
+        Assert.Equal(HttpStatusCode.BadGateway, offlineResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_DocumentOrFolderLockedByAnotherUser_Returns409_UntilUnlocked()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        await harness.RegisterAndAuthenticateAsync("owner_a", "owner_a@documind.local");
+        var folder = await harness.CreateFolderAsync("Locked");
+        var uploadResp = await harness.UploadAsync(folder.Id, "doc.png", "image/png", ValidPngHeader);
+        var doc = Assert.Single((await uploadResp.Content.ReadFromJsonAsync<List<DocumentDetailDto>>(JsonOptions))!);
+        await harness.Client.PostAsync($"/api/documents/{doc.Id}/lock", null);
+
+        using var clientB = harness.CreateClient();
+        await harness.RegisterOnClientAsync(clientB, "other_b", "other_b@documind.local");
+        Assert.Equal(HttpStatusCode.Conflict, (await clientB.DeleteAsync($"/api/documents/{doc.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await clientB.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
+
+        // The lock holder may delete, which also drops the lock.
+        Assert.Equal(HttpStatusCode.NoContent, (await harness.Client.DeleteAsync($"/api/documents/{doc.Id}")).StatusCode);
+        Assert.False(harness.Services.GetRequiredService<IDocumentLockTracker>().GetLockState(doc.Id).IsLocked);
+        Assert.Equal(HttpStatusCode.NoContent, (await clientB.DeleteAsync($"/api/folders/{folder.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Register_UsernameShapedLikeAnotherUsersEmail_IsRejected_AndVictimCanStillLogIn()
+    {
+        await using var harness = await TestHarness.CreateAsync();
+        using var attacker = harness.CreateClient();
+        var resp = await attacker.PostAsJsonAsync("/api/auth/register", new RegisterRequest(
+            "victim@documind.local", "attacker@documind.local", "A", "B", "Password123!"));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+
+        await harness.RegisterAndAuthenticateAsync("victim", "victim@documind.local");
+        var login = await harness.Client.PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest("Victim@documind.local", "Password123!"));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    [Fact]
     public async Task SignalR_JsonProtocol_UsesCamelCaseAndStringEnums()
     {
         await using var harness = await TestHarness.CreateAsync();
@@ -895,6 +990,15 @@ public class DocumentsAndLockingTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             handler(request);
+    }
+
+    private sealed class HangingHttpMessageHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable");
+        }
     }
 
     private static void TryDeleteFile(string path)
@@ -1028,6 +1132,7 @@ public class DocumentsAndLockingTests
     private sealed class FakeAiEngineClient : IAiEngineClient
     {
         public bool ThrowOnAnalyze { get; set; }
+        public Func<string, Exception?>? AnalyzeFailure { get; set; }
         public bool LastClassifyHasFace { get; private set; }
         public string? LastClassifyText { get; private set; }
         public DocumentCategory LastActiveLearningCategory { get; private set; }
@@ -1059,6 +1164,11 @@ public class DocumentsAndLockingTests
             if (ThrowOnAnalyze)
             {
                 throw new HttpRequestException("Simulated AI engine offline");
+            }
+
+            if (AnalyzeFailure?.Invoke(fileName) is { } failure)
+            {
+                throw failure;
             }
 
             return Task.FromResult(NextAnalyzeResult);

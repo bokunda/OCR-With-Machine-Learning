@@ -13,6 +13,8 @@ import type {
 
 export type CollaborationStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
+const LOCK_TTL_MS = 15 * 60_000; // Mirrors InMemoryDocumentLockTracker.LockTtl
+
 interface UseDocumentCollaborationOptions {
   documentId: string | undefined;
   accessToken: string | null;
@@ -36,8 +38,12 @@ export function useDocumentCollaboration({
   const onDocumentUpdatedRef = useRef(onDocumentUpdated);
   onDocumentUpdatedRef.current = onDocumentUpdated;
 
+  // Depend on being signed in, not on the token itself: reconnecting on every token refresh
+  // would leave the document and silently release the user's edit lock.
+  const isSignedIn = Boolean(accessToken);
+
   useEffect(() => {
-    if (!documentId || !accessToken) {
+    if (!documentId || !isSignedIn) {
       setConnectionStatus('disconnected');
       setViewers([]);
       return;
@@ -63,13 +69,13 @@ export function useDocumentCollaboration({
     });
 
     connection.on('LockUpdated', (nextLock: LockStateDto) => {
-      if (!cancelled && nextLock.documentId === documentId) {
+      if (!cancelled && nextLock.documentId.toLowerCase() === documentId.toLowerCase()) {
         setLockState(nextLock);
       }
     });
 
     connection.on('DocumentUpdated', (updatedDoc: DocumentDetailDto) => {
-      if (!cancelled && updatedDoc.id === documentId) {
+      if (!cancelled && updatedDoc.id.toLowerCase() === documentId.toLowerCase()) {
         onDocumentUpdatedRef.current?.(updatedDoc);
       }
     });
@@ -120,7 +126,24 @@ export function useDocumentCollaboration({
         }
       }
     };
-  }, [documentId, accessToken]);
+  }, [documentId, isSignedIn]);
+
+  // The server expires locks lazily without a broadcast, so drop them locally at the same time.
+  useEffect(() => {
+    if (!lockState?.isLocked || !lockState.acquiredAtUtc) return;
+    const remaining = Date.parse(lockState.acquiredAtUtc) + LOCK_TTL_MS - Date.now();
+    const delay = remaining > 0 && remaining <= LOCK_TTL_MS ? remaining : LOCK_TTL_MS;
+    const timer = window.setTimeout(() => {
+      setLockState({
+        documentId: lockState.documentId,
+        isLocked: false,
+        lockedByUserId: null,
+        lockedByUsername: null,
+        acquiredAtUtc: null,
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [lockState]);
 
   const acquireLockViaHub = useCallback(async (): Promise<LockStateDto | null> => {
     const conn = connectionRef.current;

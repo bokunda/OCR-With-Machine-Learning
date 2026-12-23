@@ -8,7 +8,7 @@ interface UploadModalProps {
   folderId: string;
   folderName: string;
   onClose: () => void;
-  onUploaded: (documents: DocumentDetailDto[]) => void;
+  onUploaded: (documents: DocumentDetailDto[], hadFailures: boolean) => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{ value: LanguageHint; label: string }> = [
@@ -29,11 +29,19 @@ export function UploadModal({
   const [files, setFiles] = useState<File[]>([]);
   const [languageHint, setLanguageHint] = useState<LanguageHint>('auto');
   const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const uploading = progress !== null;
+
   if (!open) return null;
+
+  const handleClose = () => {
+    setFiles([]);
+    setError(null);
+    onClose();
+  };
 
   const appendFiles = (incoming: FileList | null) => {
     if (!incoming) return;
@@ -54,21 +62,33 @@ export function UploadModal({
       return;
     }
 
-    setUploading(true);
     setError(null);
-    try {
-      const created = await apiClient.uploadDocuments(folderId, languageHint, files);
-      setFiles([]);
-      onUploaded(created);
-      onClose();
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Upload or AI analysis failed. Ensure core-api and ai-engine are running.',
-      );
-    } finally {
-      setUploading(false);
+    const created: DocumentDetailDto[] = [];
+    const failed: File[] = [];
+    const messages: string[] = [];
+
+    // One request per file: a bad file cannot sink the others, and OCR time stays per-request.
+    for (const [index, file] of files.entries()) {
+      setProgress({ current: index + 1, total: files.length });
+      try {
+        created.push(...(await apiClient.uploadDocuments(folderId, languageHint, [file])));
+      } catch (err) {
+        failed.push(file);
+        const reason =
+          err instanceof ApiError ? err.message : 'Upload failed. Check your connection and retry.';
+        messages.push(reason.includes(file.name) ? reason : `${file.name}: ${reason}`);
+      }
+    }
+    setProgress(null);
+
+    if (created.length > 0) {
+      onUploaded(created, failed.length > 0);
+    }
+    if (failed.length > 0) {
+      setFiles(failed);
+      setError(messages.join('\n'));
+    } else {
+      handleClose();
     }
   };
 
@@ -91,7 +111,7 @@ export function UploadModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={uploading}
             aria-label="Close upload modal"
             className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-40"
@@ -144,14 +164,17 @@ export function UploadModal({
               Drag &amp; drop images or PDFs here, or click to browse
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Supports PNG, JPG, WEBP, TIFF, and multi-page PDF (up to 5 files per batch)
+              PNG, JPG, WEBP, TIFF or PDF, up to 20 MB each. The first 10 pages of a PDF are analyzed.
             </p>
             <input
               ref={fileInputRef}
               type="file"
               multiple
               accept=".png,.jpg,.jpeg,.webp,.tif,.tiff,.pdf"
-              onChange={(e) => appendFiles(e.target.files)}
+              onChange={(e) => {
+                appendFiles(e.target.files);
+                e.target.value = ''; // Allow re-selecting the same file after removing it
+              }}
               className="hidden"
             />
           </div>
@@ -186,7 +209,7 @@ export function UploadModal({
           )}
 
           {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs whitespace-pre-line text-rose-200">
               {error}
             </div>
           )}
@@ -195,7 +218,7 @@ export function UploadModal({
         <div className="flex items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={uploading}
             className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
           >
@@ -210,7 +233,9 @@ export function UploadModal({
             {uploading ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Analyzing OCR &amp; ML...</span>
+                <span>
+                  Analyzing {progress.current} of {progress.total}...
+                </span>
               </>
             ) : (
               <span>Upload &amp; Run Pipeline ({files.length})</span>

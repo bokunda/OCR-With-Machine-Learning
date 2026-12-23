@@ -10,6 +10,7 @@ import {
 import {
   apiClient,
   loadStoredSession,
+  STORAGE_KEY,
   subscribeSessionChange,
 } from '../api/client';
 import type { AuthResponse, LoginRequest, RegisterRequest, UserDto } from '../types/api';
@@ -24,14 +25,39 @@ interface AuthContextValue {
   logout: () => Promise<void>;
 }
 
+const REFRESH_LEAD_MS = 60_000;
+const MIN_REFRESH_DELAY_MS = 30_000;
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthResponse | null>(() => loadStoredSession());
 
   useEffect(() => {
-    return subscribeSessionChange(setSession);
+    const unsubscribe = subscribeSessionChange(setSession);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY || e.key === null) {
+        setSession(loadStoredSession());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
+
+  // Page images and the SignalR hub carry the token outside fetch, where no 401 retry can renew it,
+  // so refresh shortly before it expires. The minimum delay prevents a loop on skewed client clocks.
+  useEffect(() => {
+    if (!session) return;
+    const remaining = Date.parse(session.expiresAtUtc) - Date.now() - REFRESH_LEAD_MS;
+    const timer = window.setTimeout(
+      () => void apiClient.refreshSession(session.accessToken),
+      Math.max(MIN_REFRESH_DELAY_MS, remaining || 0),
+    );
+    return () => window.clearTimeout(timer);
+  }, [session]);
 
   const login = useCallback((payload: LoginRequest) => {
     return apiClient.login(payload);

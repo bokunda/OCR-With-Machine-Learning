@@ -8,7 +8,7 @@ import pymupdf as fitz
 import pytest
 
 from app.ocr.engine import OcrEngine
-from app.ocr.pdf_renderer import MAX_FILE_BYTES, InvalidDocumentError, load_document_pages
+from app.ocr.pdf_renderer import MAX_FILE_BYTES, MAX_PAGE_SIDE_PX, InvalidDocumentError, load_document_pages
 from app.vision.face_detector import FaceDetector
 from app.vision.preprocess import preprocess_for_ocr
 
@@ -190,3 +190,32 @@ def test_ocr_engine_tesseract_multilingual_branch(monkeypatch: pytest.MonkeyPatc
     assert lines[1].line_index == 1
     assert lines[1].text == "Ime: Marko"
     assert lines[1].confidence == pytest.approx(0.85)
+
+
+def test_oversized_pdf_page_is_rendered_at_bounded_resolution():
+    doc = fitz.open()
+    doc.new_page(width=14400, height=7200)
+    raw = doc.tobytes()
+    doc.close()
+
+    pages, _ = load_document_pages(raw, "poster.pdf")
+    assert max(pages[0].shape[:2]) <= MAX_PAGE_SIDE_PX + 1
+
+
+def test_tesseract_hint_is_normalized_and_missing_binary_falls_back(monkeypatch: pytest.MonkeyPatch):
+    import pytesseract
+
+    calls: list[str] = []
+
+    def missing_binary(img, lang=None, output_type=None):
+        calls.append(lang)
+        raise pytesseract.TesseractNotFoundError()
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/tesseract")
+    monkeypatch.setattr(pytesseract, "image_to_data", missing_binary)
+
+    blank = np.full((600, 800, 3), 255, dtype=np.uint8)
+    lines, backend = OcrEngine().extract_lines(blank, language_hint=" SRP ")
+    assert len(calls) == 1
+    assert backend == "rapidocr"
+    assert lines == []

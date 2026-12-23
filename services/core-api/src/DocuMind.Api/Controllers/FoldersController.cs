@@ -17,6 +17,7 @@ namespace DocuMind.Api.Controllers;
 public partial class FoldersController(
     DocuMindDbContext db,
     IFileStorageService fileStorage,
+    IDocumentLockTracker lockTracker,
     ILogger<FoldersController> logger) : ControllerBase
 {
     [HttpGet]
@@ -120,6 +121,22 @@ public partial class FoldersController(
         if (folder is null)
         {
             return NotFound();
+        }
+
+        var rawUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (!Guid.TryParse(rawUserId, out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var lockedDocument = folder.Documents.FirstOrDefault(d => !lockTracker.CanUserEdit(d.Id, userId));
+        if (lockedDocument is not null)
+        {
+            return Conflict(new
+            {
+                message = $"'{lockedDocument.OriginalFileName}' in this folder is currently locked by another user."
+            });
         }
 
         var filesToDelete = folder.Documents

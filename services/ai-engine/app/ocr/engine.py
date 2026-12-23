@@ -9,15 +9,12 @@ from pytesseract import Output
 from rapidocr_onnxruntime import RapidOCR
 
 from app.schemas import BoundingBox, OcrLineDto
+from app.vision.geometry import clamp01
 from app.vision.preprocess import preprocess_for_ocr
 
 logger = logging.getLogger(__name__)
 
 _TESSERACT_LANG_HINTS = frozenset({"srp", "srp_latn", "multilingual"})
-
-
-def _clamp01(value: float) -> float:
-    return max(0.0, min(1.0, float(value)))
 
 
 def _sort_and_index(items: list[tuple[str, float, BoundingBox]]) -> list[OcrLineDto]:
@@ -26,7 +23,7 @@ def _sort_and_index(items: list[tuple[str, float, BoundingBox]]) -> list[OcrLine
         OcrLineDto(
             line_index=idx,
             text=text,
-            confidence=_clamp01(conf),
+            confidence=clamp01(conf),
             bbox=bbox,
         )
         for idx, (text, conf, bbox) in enumerate(items)
@@ -88,10 +85,10 @@ class OcrEngine:
                     line_text,
                     mean_conf,
                     BoundingBox(
-                        x1=_clamp01(x1),
-                        y1=_clamp01(y1),
-                        x2=_clamp01(x2),
-                        y2=_clamp01(y2),
+                        x1=clamp01(x1),
+                        y1=clamp01(y1),
+                        x2=clamp01(x2),
+                        y2=clamp01(y2),
                     ),
                 )
             )
@@ -119,10 +116,10 @@ class OcrEngine:
             xs = [float(pt[0]) for pt in quad]
             ys = [float(pt[1]) for pt in quad]
             bbox = BoundingBox(
-                x1=_clamp01(min(xs) / w),
-                y1=_clamp01(min(ys) / h),
-                x2=_clamp01(max(xs) / w),
-                y2=_clamp01(max(ys) / h),
+                x1=clamp01(min(xs) / w),
+                y1=clamp01(min(ys) / h),
+                x2=clamp01(max(xs) / w),
+                y2=clamp01(max(ys) / h),
             )
             raw_lines.append((cleaned, conf, bbox))
 
@@ -135,10 +132,11 @@ class OcrEngine:
     ) -> tuple[list[OcrLineDto], str]:
         """Run preprocessing + OCR and return normalized top-to-bottom OcrLineDtos."""
         processed = preprocess_for_ocr(bgr_image)
-        if shutil.which("tesseract") is not None and language_hint in _TESSERACT_LANG_HINTS:
+        hint = (language_hint or "").strip().lower()
+        if shutil.which("tesseract") is not None and hint in _TESSERACT_LANG_HINTS:
             try:
                 return self._extract_with_tesseract(processed), "tesseract"
-            except pytesseract.TesseractError as exc:
+            except (pytesseract.TesseractError, pytesseract.TesseractNotFoundError) as exc:
                 logger.warning("Tesseract failed (%s); falling back to RapidOCR.", exc)
 
         return self._extract_with_rapidocr(processed), "rapidocr"

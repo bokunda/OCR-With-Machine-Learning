@@ -14,7 +14,7 @@ import type {
   UserDto,
 } from '../types/api';
 
-const STORAGE_KEY = 'documind_auth_session_v1';
+export const STORAGE_KEY = 'documind_auth_session_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -102,7 +102,7 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
       } else if (typeof data?.isLocked === 'boolean' && data?.documentId) {
         lockState = data as unknown as LockStateDto;
       }
-    } else {
+    } else if (contentType.includes('text/plain')) {
       const text = await res.text();
       if (text.trim()) {
         message = text.trim();
@@ -115,16 +115,30 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
   return new ApiError(message, res.status, lockState);
 }
 
-async function refreshActiveSession(): Promise<AuthResponse | null> {
+/** Refresh tokens are single-use, so only one tab may rotate the shared session at a time. */
+function withCrossTabLock<T>(task: () => Promise<T>): Promise<T> {
+  // navigator.locks only exists in secure contexts (HTTPS or localhost).
+  return 'locks' in navigator
+    ? (navigator.locks.request('documind-session-refresh', task) as Promise<T>)
+    : task();
+}
+
+async function refreshActiveSession(staleAccessToken?: string): Promise<AuthResponse | null> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
-  refreshPromise = (async () => {
+  refreshPromise = withCrossTabLock(async () => {
     const current = loadStoredSession();
     if (!current?.refreshToken) {
       notifySessionListeners(null);
       return null;
+    }
+
+    if (staleAccessToken && current.accessToken !== staleAccessToken) {
+      // Another tab already rotated the session.
+      notifySessionListeners(current);
+      return current;
     }
 
     try {
@@ -135,7 +149,15 @@ async function refreshActiveSession(): Promise<AuthResponse | null> {
       });
 
       if (!res.ok) {
-        notifySessionListeners(null);
+        const latest = loadStoredSession();
+        if (latest && latest.refreshToken !== current.refreshToken) {
+          notifySessionListeners(latest);
+          return latest;
+        }
+        // Only a rejected token ends the session; a 5xx during a deploy must not log users out.
+        if (res.status === 401) {
+          notifySessionListeners(null);
+        }
         return null;
       }
 
@@ -144,10 +166,10 @@ async function refreshActiveSession(): Promise<AuthResponse | null> {
       return next;
     } catch {
       return null;
-    } finally {
-      refreshPromise = null;
     }
-  })();
+  }).finally(() => {
+    refreshPromise = null;
+  });
 
   return refreshPromise;
 }
@@ -159,18 +181,16 @@ async function requestRaw(
 ): Promise<Response> {
   const { auth = true, retryOn401 = true } = options;
   const headers = new Headers(init.headers);
+  const usedAccessToken = auth ? loadStoredSession()?.accessToken : undefined;
 
-  if (auth) {
-    const session = loadStoredSession();
-    if (session?.accessToken) {
-      headers.set('Authorization', `Bearer ${session.accessToken}`);
-    }
+  if (usedAccessToken) {
+    headers.set('Authorization', `Bearer ${usedAccessToken}`);
   }
 
   const res = await fetch(path, { ...init, headers });
 
   if (res.status === 401 && auth && retryOn401) {
-    const refreshed = await refreshActiveSession();
+    const refreshed = await refreshActiveSession(usedAccessToken);
     if (refreshed?.accessToken) {
       const retryHeaders = new Headers(init.headers);
       retryHeaders.set('Authorization', `Bearer ${refreshed.accessToken}`);
@@ -203,7 +223,24 @@ async function requestJson<T>(
   return (await res.json()) as T;
 }
 
+/** Prefers the RFC 5987 `filename*` so names such as "lična karta" survive the download. */
+export function parseDownloadFileName(disposition: string): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim());
+    } catch {
+      // Fall through to the plain filename
+    }
+  }
+  return /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? null;
+}
+
 export const apiClient = {
+  refreshSession(staleAccessToken: string): Promise<AuthResponse | null> {
+    return refreshActiveSession(staleAccessToken);
+  },
+
   async login(payload: LoginRequest): Promise<AuthResponse> {
     const res = await requestJson<AuthResponse>(
       '/api/auth/login',
@@ -352,8 +389,7 @@ export const apiClient = {
 
     const blob = await res.blob();
     const disposition = res.headers.get('content-disposition') ?? '';
-    const match = /filename="?([^";]+)"?/i.exec(disposition);
-    const filename = match?.[1] ?? `${fallbackBaseName}.${format}`;
+    const filename = parseDownloadFileName(disposition) ?? `${fallbackBaseName}.${format}`;
 
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -27,16 +27,7 @@ import type {
   DocumentDetailDto,
   LanguageHint,
 } from '../types/api';
-
-function buildLineTextMap(doc: DocumentDetailDto): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const page of doc.pages) {
-    for (const line of page.lines) {
-      map[line.id] = line.text;
-    }
-  }
-  return map;
-}
+import { buildLineTextMap, mergeUnsavedEdits } from './documentEdits';
 
 export function DocumentStudioPage() {
   const { id } = useParams<{ id: string }>();
@@ -61,11 +52,19 @@ export function DocumentStudioPage() {
   const [activeLearningResult, setActiveLearningResult] =
     useState<ActiveLearningResultDto | null>(null);
 
-  const handleRemoteDocumentUpdated = useCallback((updated: DocumentDetailDto) => {
+  const docRef = useRef(doc);
+  docRef.current = doc;
+
+  const applyDocument = useCallback((updated: DocumentDetailDto) => {
+    const previous = docRef.current;
     setDoc(updated);
-    setEditedTexts(buildLineTextMap(updated));
-    setCurrentPage((p) => Math.min(p, Math.max(1, updated.pages.length)));
+    setEditedTexts((prev) => mergeUnsavedEdits(previous, updated, prev));
   }, []);
+
+  const handleRemoteDocumentUpdated = useCallback((updated: DocumentDetailDto) => {
+    applyDocument(updated);
+    setCurrentPage((p) => Math.min(p, Math.max(1, updated.pages.length)));
+  }, [applyDocument]);
 
   const {
     viewers,
@@ -201,8 +200,7 @@ export function DocumentStudioPage() {
       })),
     );
     const updated = await apiClient.updateDocumentLines(doc.id, updates);
-    setDoc(updated);
-    setEditedTexts(buildLineTextMap(updated));
+    applyDocument(updated);
     return updated;
   };
 
@@ -254,6 +252,12 @@ export function DocumentStudioPage() {
 
   const handleReanalyze = async () => {
     if (!doc) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm('Re-running OCR replaces every line and discards your unsaved edits. Continue?')
+    ) {
+      return;
+    }
     setReanalyzing(true);
     setError(null);
     setBanner(null);
@@ -279,8 +283,12 @@ export function DocumentStudioPage() {
     setError(null);
     setBanner(null);
     try {
+      // The training sample is built from the saved text, so persist pending corrections first.
+      if (hasUnsavedChanges) {
+        await saveLinesInternal();
+      }
       const res = await apiClient.confirmDocumentType(doc.id, confirmedType);
-      setDoc(res.document);
+      applyDocument(res.document);
       setActiveLearningResult(res.activeLearning);
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {

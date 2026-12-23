@@ -4,7 +4,7 @@ from starlette.concurrency import run_in_threadpool
 from app.extraction.extractor import _KV_SPLIT_RE, extract_fields
 from app.ml.classifier import DocumentClassifier
 from app.ocr.engine import OcrEngine
-from app.ocr.pdf_renderer import InvalidDocumentError, encode_png_base64, load_document_pages
+from app.ocr.pdf_renderer import MAX_FILE_BYTES, InvalidDocumentError, encode_png_base64, load_document_pages
 from app.schemas import (
     ActiveLearningSampleRequest,
     ActiveLearningSampleResult,
@@ -116,7 +116,8 @@ async def analyze_document(
     file: UploadFile = File(...),
     language_hint: str = Form("auto"),
 ) -> AnalyzeResponse:
-    file_bytes = await file.read()
+    # One byte past the cap is enough for load_document_pages to reject an oversized file.
+    file_bytes = await file.read(MAX_FILE_BYTES + 1)
     filename = file.filename or "upload"
 
     classifier: DocumentClassifier = request.app.state.classifier

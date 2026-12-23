@@ -8,6 +8,8 @@ from PIL import Image, ImageOps
 import pymupdf
 
 MAX_FILE_BYTES: int = 20_971_520
+PDF_RENDER_DPI: int = 200
+MAX_PAGE_SIDE_PX: int = 5000
 
 
 class InvalidDocumentError(ValueError):
@@ -27,7 +29,7 @@ def load_document_pages(
     filename: str,
     max_pages: int = 10,
 ) -> tuple[list[np.ndarray], bool]:
-    """Decode an image or render PDF pages (200 DPI) into BGR arrays and export flag."""
+    """Decode an image or render PDF pages into BGR arrays and export flag."""
     if not file_bytes:
         raise InvalidDocumentError("Uploaded file is empty (0 bytes).")
     if len(file_bytes) > MAX_FILE_BYTES:
@@ -50,7 +52,10 @@ def load_document_pages(
             limit = min(doc.page_count, max_pages)
             for page_idx in range(limit):
                 page = doc.load_page(page_idx)
-                pix = page.get_pixmap(dpi=200, alpha=False)
+                # Oversized pages (posters, crafted media boxes) render at a lower DPI to bound memory.
+                longest_side_pt = max(page.rect.width, page.rect.height)
+                zoom = min(PDF_RENDER_DPI / 72, MAX_PAGE_SIDE_PX / longest_side_pt)
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
                 rgb = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
                 bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR).copy()
                 pages.append(bgr)

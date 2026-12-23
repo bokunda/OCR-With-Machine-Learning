@@ -214,10 +214,9 @@ Because DocuMind Studio requires **zero external SaaS AI keys** and runs purely 
 
 - **Single VPS (Hetzner / DigitalOcean / AWS Lightsail — Simplest):**
   1. Clone the repository onto an Ubuntu 24.04 VPS (`2 vCPU / 4 GB RAM` recommended).
-  2. Export a strong production JWT key:
+  2. Write strong secrets to `.env` once (Compose reads it on every start; see `.env.example`). Never deploy with the defaults, which are public in this repository:
      ```bash
-     export JWT_SIGNING_KEY="$(openssl rand -base64 48)"
-     export POSTGRES_PASSWORD="$(openssl rand -base64 24)"
+     printf 'JWT_SIGNING_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" > .env
      docker compose up -d --build
      ```
   3. Put Caddy or Cloudflare Tunnel in front of port `8080` for automatic HTTPS + WSS (SignalR WebSockets work out of the box through `web/nginx.conf`).

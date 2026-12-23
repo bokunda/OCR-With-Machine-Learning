@@ -39,11 +39,10 @@ public sealed class AiEngineHttpClient(
         form.Add(fileContent, "file", fileName);
         form.Add(new StringContent(string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint), "language_hint");
 
-        using var response = await httpClient.PostAsync("v1/analyze", form, ct);
-        await EnsureSuccessAsync(response, "POST v1/analyze", ct);
-
-        var payload = await response.Content.ReadFromJsonAsync<WireAnalyzeResponse>(WireJsonOptions, ct)
-            ?? throw new InvalidOperationException("AI engine returned an empty response for /v1/analyze.");
+        var payload = await SendAsync<WireAnalyzeResponse>(
+            () => httpClient.PostAsync("v1/analyze", form, ct),
+            "POST v1/analyze",
+            ct);
 
         return new AiAnalyzeResult(
             PageCount: payload.PageCount,
@@ -75,11 +74,10 @@ public sealed class AiEngineHttpClient(
         CancellationToken ct)
     {
         var request = new WireClassifyRequest(fullText, lines, hasFace);
-        using var response = await httpClient.PostAsJsonAsync("v1/classify", request, WireJsonOptions, ct);
-        await EnsureSuccessAsync(response, "POST v1/classify", ct);
-
-        var payload = await response.Content.ReadFromJsonAsync<WireClassifyResponse>(WireJsonOptions, ct)
-            ?? throw new InvalidOperationException("AI engine returned an empty response for /v1/classify.");
+        var payload = await SendAsync<WireClassifyResponse>(
+            () => httpClient.PostAsJsonAsync("v1/classify", request, WireJsonOptions, ct),
+            "POST v1/classify",
+            ct);
 
         return new AiClassifyResult(
             Classification: ToClassification(payload.Classification),
@@ -96,11 +94,10 @@ public sealed class AiEngineHttpClient(
         CancellationToken ct)
     {
         var request = new WireActiveLearningRequest(fullText, category.ToString(), hasFace, autoRetrain);
-        using var response = await httpClient.PostAsJsonAsync("v1/active-learning/samples", request, WireJsonOptions, ct);
-        await EnsureSuccessAsync(response, "POST v1/active-learning/samples", ct);
-
-        var payload = await response.Content.ReadFromJsonAsync<WireActiveLearningResult>(WireJsonOptions, ct)
-            ?? throw new InvalidOperationException("AI engine returned an empty response for /v1/active-learning/samples.");
+        var payload = await SendAsync<WireActiveLearningResult>(
+            () => httpClient.PostAsJsonAsync("v1/active-learning/samples", request, WireJsonOptions, ct),
+            "POST v1/active-learning/samples",
+            ct);
 
         return new ActiveLearningResultDto(
             Accepted: payload.Accepted,
@@ -113,24 +110,50 @@ public sealed class AiEngineHttpClient(
 
     public async Task<ModelMetricsDto> GetMetricsAsync(CancellationToken ct)
     {
-        using var response = await httpClient.GetAsync("v1/metrics", ct);
-        await EnsureSuccessAsync(response, "GET v1/metrics", ct);
-
-        var payload = await response.Content.ReadFromJsonAsync<WireModelMetrics>(WireJsonOptions, ct)
-            ?? throw new InvalidOperationException("AI engine returned an empty response for /v1/metrics.");
+        var payload = await SendAsync<WireModelMetrics>(
+            () => httpClient.GetAsync("v1/metrics", ct),
+            "GET v1/metrics",
+            ct);
 
         return ToModelMetrics(payload);
     }
 
     public async Task<ModelMetricsDto> TriggerRetrainAsync(CancellationToken ct)
     {
-        using var response = await httpClient.PostAsync("v1/train", content: null, ct);
-        await EnsureSuccessAsync(response, "POST v1/train", ct);
-
-        var payload = await response.Content.ReadFromJsonAsync<WireModelMetrics>(WireJsonOptions, ct)
-            ?? throw new InvalidOperationException("AI engine returned an empty response for /v1/train.");
+        var payload = await SendAsync<WireModelMetrics>(
+            () => httpClient.PostAsync("v1/train", content: null, ct),
+            "POST v1/train",
+            ct);
 
         return ToModelMetrics(payload);
+    }
+
+    /// <summary>
+    /// Sends a request and reads its payload, surfacing timeouts and malformed payloads as
+    /// <see cref="HttpRequestException"/> so callers handle every AI engine failure the same way.
+    /// </summary>
+    private async Task<T> SendAsync<T>(
+        Func<Task<HttpResponseMessage>> send,
+        string operation,
+        CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            using var response = await send();
+            await EnsureSuccessAsync(response, operation, ct);
+
+            return await response.Content.ReadFromJsonAsync<T>(WireJsonOptions, ct)
+                ?? throw new HttpRequestException($"AI engine returned an empty response for {operation}.");
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new HttpRequestException($"AI engine call {operation} timed out.", ex);
+        }
+        catch (JsonException ex)
+        {
+            throw new HttpRequestException($"AI engine returned a malformed response for {operation}.", ex);
+        }
     }
 
     private async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken ct)

@@ -40,7 +40,18 @@ public class AuthController(
             return BadRequest(new { message = "Username must be between 3 and 40 characters." });
         }
 
-        if (!IsValidEmail(email))
+        // '@' is reserved for emails: login accepts either, so a username must never look like one.
+        if (username.Contains('@'))
+        {
+            return BadRequest(new { message = "Username cannot contain '@'." });
+        }
+
+        if (firstName.Length > 100 || lastName.Length > 100)
+        {
+            return BadRequest(new { message = "First and last name must be at most 100 characters." });
+        }
+
+        if (email.Length > 256 || !IsValidEmail(email))
         {
             return BadRequest(new { message = "A valid email address is required." });
         }
@@ -93,9 +104,9 @@ public class AuthController(
         }
 
         var normalized = identifier.ToLowerInvariant();
-        var user = await db.Users.SingleOrDefaultAsync(
-            u => u.Username.ToLower() == normalized || u.Email.ToLower() == normalized,
-            ct);
+        var user = normalized.Contains('@')
+            ? await db.Users.SingleOrDefaultAsync(u => u.Email.ToLower() == normalized, ct)
+            : await db.Users.SingleOrDefaultAsync(u => u.Username.ToLower() == normalized, ct);
 
         if (user is null)
         {

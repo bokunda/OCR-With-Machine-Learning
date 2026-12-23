@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -28,6 +29,9 @@ public sealed class DocumentsController(
     IHubContext<DocumentLockHub> hubContext,
     ILogger<DocumentsController> logger) : ControllerBase
 {
+    private const int MaxLanguageHintLength = 32;
+    private const int MaxFileNameLength = 260;
+
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -78,6 +82,12 @@ public sealed class DocumentsController(
             return BadRequest(new { message = "At least one file is required." });
         }
 
+        var effectiveHint = string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint.Trim();
+        if (effectiveHint.Length > MaxLanguageHintLength)
+        {
+            return BadRequest(new { message = "Language hint is too long." });
+        }
+
         var user = await GetCurrentUserAsync(ct);
         if (user is null)
         {
@@ -102,17 +112,21 @@ public sealed class DocumentsController(
             validatedFiles.Add((file, detectedMimeType));
         }
 
-        var effectiveHint = string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint.Trim();
-        var createdDtos = new List<DocumentDetailDto>(validatedFiles.Count);
+        // The batch is all-or-nothing: rows are committed once, after every file was analyzed.
+        var createdDocs = new List<Document>(validatedFiles.Count);
+        var savedFiles = new Dictionary<Guid, List<string>>();
+        var currentFileName = string.Empty;
 
-        foreach (var (file, detectedMimeType) in validatedFiles)
+        try
         {
-            var docId = Guid.NewGuid();
-            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-            var savedPaths = new List<string>();
-
-            try
+            foreach (var (file, detectedMimeType) in validatedFiles)
             {
+                currentFileName = Path.GetFileName(file.FileName);
+                var docId = Guid.NewGuid();
+                var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+                var savedPaths = new List<string>();
+                savedFiles[docId] = savedPaths;
+
                 await using var uploadStream = file.OpenReadStream();
                 var storedOriginalPath = await fileStorage.SaveOriginalAsync(docId, ext, uploadStream, ct);
                 savedPaths.Add(storedOriginalPath);
@@ -140,7 +154,7 @@ public sealed class DocumentsController(
                     Id = docId,
                     FolderId = folder.Id,
                     Folder = folder,
-                    OriginalFileName = Path.GetFileName(file.FileName),
+                    OriginalFileName = TruncateFileName(currentFileName),
                     StoredFilePath = storedOriginalPath,
                     MimeType = detectedMimeType,
                     FileSizeBytes = file.Length,
@@ -157,27 +171,26 @@ public sealed class DocumentsController(
                 doc.Pages = pages;
                 doc.Lines = lines;
 
-                db.Documents.Add(doc);
-                await db.SaveChangesAsync(ct);
+                createdDocs.Add(doc);
+            }
 
-                createdDtos.Add(DocumentPipelineMapper.ToDetailDto(doc, lockTracker));
-            }
-            catch (HttpRequestException ex)
-            {
-                await CleanupFilesBestEffortAsync(docId, savedPaths);
-                logger.LogError(ex, "AI engine communication failed while analyzing {FileName}.", file.FileName);
-                return StatusCode(StatusCodes.Status502BadGateway, new
-                {
-                    message = "AI engine failed while analyzing document."
-                });
-            }
-            catch
-            {
-                await CleanupFilesBestEffortAsync(docId, savedPaths);
-                throw;
-            }
+            db.Documents.AddRange(createdDocs);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            await CleanupBatchAsync(savedFiles);
+            return AiEngineFailure(ex, currentFileName, "AI engine failed while analyzing document.");
+        }
+        catch
+        {
+            await CleanupBatchAsync(savedFiles);
+            throw;
         }
 
+        var createdDtos = createdDocs
+            .Select(d => DocumentPipelineMapper.ToDetailDto(d, lockTracker))
+            .ToList();
         return Created($"/api/folders/{folder.Id}/documents", createdDtos);
     }
 
@@ -228,6 +241,12 @@ public sealed class DocumentsController(
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeleteDocument(Guid id, CancellationToken ct)
     {
+        var user = await GetCurrentUserAsync(ct);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
         var doc = await db.Documents
             .Include(d => d.Pages)
             .SingleOrDefaultAsync(d => d.Id == id, ct);
@@ -237,6 +256,15 @@ public sealed class DocumentsController(
             return NotFound();
         }
 
+        if (!lockTracker.CanUserEdit(id, user.Id))
+        {
+            return Conflict(new
+            {
+                message = "Document is currently locked by another user.",
+                lockState = lockTracker.GetLockState(id)
+            });
+        }
+
         var pathsToDelete = new List<string> { doc.StoredFilePath }
             .Concat(doc.Pages.Select(p => p.ImageStoredPath))
             .Distinct(StringComparer.Ordinal)
@@ -244,6 +272,8 @@ public sealed class DocumentsController(
 
         db.Documents.Remove(doc);
         await db.SaveChangesAsync(ct);
+
+        lockTracker.ReleaseLock(id, user.Id);
 
         await CleanupFilesBestEffortAsync(id, pathsToDelete);
 
@@ -286,6 +316,10 @@ public sealed class DocumentsController(
         var effectiveHint = !string.IsNullOrWhiteSpace(request?.LanguageHint)
             ? request.LanguageHint.Trim()
             : doc.LanguageHint;
+        if (effectiveHint.Length > MaxLanguageHintLength)
+        {
+            return BadRequest(new { message = "Language hint is too long." });
+        }
 
         AiAnalyzeResult aiResult;
         try
@@ -294,16 +328,8 @@ public sealed class DocumentsController(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "AI engine communication failed while reanalyzing document {DocumentId}.", id);
-            return StatusCode(StatusCodes.Status502BadGateway, new
-            {
-                message = "AI engine failed while reanalyzing document."
-            });
+            return AiEngineFailure(ex, doc.OriginalFileName, "AI engine failed while reanalyzing document.");
         }
-
-        db.OcrLines.RemoveRange(doc.Lines);
-        db.DocumentPages.RemoveRange(doc.Pages);
-        await db.SaveChangesAsync(ct);
 
         doc.LanguageHint = effectiveHint;
         doc.UpdatedAtUtc = DateTime.UtcNow;
@@ -311,11 +337,18 @@ public sealed class DocumentsController(
         var (newPages, newLines) = await DocumentPipelineMapper.BuildPagesAndApplyAnalysisAsync(
             doc, aiResult, doc.StoredFilePath, fileStorage, ct);
 
+        // Replace pages and lines in one transaction so a failure never leaves the document empty.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        db.OcrLines.RemoveRange(doc.Lines);
+        db.DocumentPages.RemoveRange(doc.Pages);
+        await db.SaveChangesAsync(ct);
+
         db.DocumentPages.AddRange(newPages);
         db.OcrLines.AddRange(newLines);
         doc.Pages = newPages;
         doc.Lines = newLines;
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         var detailDto = DocumentPipelineMapper.ToDetailDto(doc, lockTracker);
         await hubContext.Clients.Group(DocumentLockHub.GroupName(id))
@@ -601,6 +634,41 @@ public sealed class DocumentsController(
         }
 
         return await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct);
+    }
+
+    /// <summary>Maps an unreadable file to 400 and any other AI engine failure to 502.</summary>
+    private ObjectResult AiEngineFailure(HttpRequestException ex, string fileName, string fallbackMessage)
+    {
+        if (ex.StatusCode == HttpStatusCode.BadRequest)
+        {
+            logger.LogWarning(ex, "AI engine rejected {FileName} as unreadable.", fileName);
+            return BadRequest(new
+            {
+                message = $"'{fileName}' could not be read. The file may be corrupt or password-protected."
+            });
+        }
+
+        logger.LogError(ex, "AI engine communication failed while analyzing {FileName}.", fileName);
+        return StatusCode(StatusCodes.Status502BadGateway, new { message = fallbackMessage });
+    }
+
+    private static string TruncateFileName(string fileName)
+    {
+        if (fileName.Length <= MaxFileNameLength)
+        {
+            return fileName;
+        }
+
+        var ext = Path.GetExtension(fileName);
+        return fileName[..(MaxFileNameLength - ext.Length)] + ext;
+    }
+
+    private async Task CleanupBatchAsync(Dictionary<Guid, List<string>> savedFiles)
+    {
+        foreach (var (documentId, paths) in savedFiles)
+        {
+            await CleanupFilesBestEffortAsync(documentId, paths);
+        }
     }
 
     private async Task CleanupFilesBestEffortAsync(Guid documentId, IEnumerable<string> paths)

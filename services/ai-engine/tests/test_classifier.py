@@ -170,3 +170,19 @@ def test_active_learning_deduplication_and_retrain_version_increment(tmp_path: P
     loaded = clf2.load_or_train()
     assert loaded.model_version == "v2"
     assert loaded.total_samples == 447
+
+
+def test_active_learning_relabel_replaces_earlier_category(tmp_path: Path):
+    clf = _make_classifier(tmp_path)
+    text = "membership card holder name number valid until issued library branch"
+    assert clf.add_active_learning_sample(text, "Form").accepted is True
+
+    relabel = clf.add_active_learning_sample(text, "IdCard")
+    assert relabel.accepted is True
+    assert relabel.deduplicated is False
+    assert relabel.total_active_samples == 1
+
+    # The correction survives a restart and is not stored twice.
+    lines = (tmp_path / "active_learning.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["category"] for line in lines] == ["IdCard"]
+    assert _make_classifier(tmp_path).add_active_learning_sample(text, "IdCard").deduplicated is True

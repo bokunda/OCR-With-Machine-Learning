@@ -151,11 +151,11 @@ export function WorkspacePage() {
     }
   };
 
-  const handleUploaded = async (createdDocs: DocumentDetailDto[]) => {
+  const handleUploaded = async (createdDocs: DocumentDetailDto[], hadFailures: boolean) => {
     if (selectedFolderId) {
       await Promise.all([loadDocuments(selectedFolderId), loadFolders(selectedFolderId)]);
     }
-    if (createdDocs.length === 1) {
+    if (createdDocs.length === 1 && !hadFailures) {
       navigate(`/documents/${createdDocs[0].id}`);
     }
   };
@@ -434,7 +434,7 @@ export function WorkspacePage() {
           folderId={selectedFolder.id}
           folderName={selectedFolder.name}
           onClose={() => setUploadOpen(false)}
-          onUploaded={(docs) => void handleUploaded(docs)}
+          onUploaded={(docs, hadFailures) => void handleUploaded(docs, hadFailures)}
         />
       )}
     </div>

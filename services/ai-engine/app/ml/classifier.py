@@ -333,6 +333,13 @@ class DocumentClassifier:
                 explainability=ExplainabilityInfo(top_tokens=top_tokens, signals=signals),
             )
 
+    def _rewrite_active_samples(self) -> None:
+        tmp_path = self.active_learning_path.with_suffix(".tmp")
+        with tmp_path.open("w", encoding="utf-8") as f:
+            for record in self._active_samples:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        tmp_path.replace(self.active_learning_path)
+
     def add_active_learning_sample(
         self,
         raw_text: str,
@@ -340,7 +347,7 @@ class DocumentClassifier:
         has_face: bool = False,
         auto_retrain: bool = True,
     ) -> ActiveLearningSampleResult:
-        """Append a deduplicated labeled sample to active_learning_path and retrain periodically."""
+        """Store a deduplicated (or relabeled) sample in active_learning_path and retrain periodically."""
         with self._lock:
             if self._metrics is None:
                 self.load_or_train()
@@ -358,6 +365,21 @@ class DocumentClassifier:
                 )
 
             h = _content_hash(normalized_text)
+            existing = next((r for r in self._active_samples if r["content_hash"] == h), None)
+            if existing is not None and existing["category"] != category:
+                # A reviewer corrected an earlier confirmation: the latest label wins.
+                existing["category"] = category
+                existing["has_face"] = has_face
+                self._rewrite_active_samples()
+                return ActiveLearningSampleResult(
+                    accepted=True,
+                    deduplicated=False,
+                    content_hash=h,
+                    total_active_samples=len(self._active_samples),
+                    retrained=False,
+                    model_version=self._metrics.model_version,
+                )
+
             if h in self._known_hashes:
                 return ActiveLearningSampleResult(
                     accepted=False,

@@ -146,6 +146,17 @@ def test_analyze_invalid_uploads_return_400(client: TestClient, filename: str, p
     assert "detail" in body and len(body["detail"]) > 0
 
 
+def test_analyze_encrypted_pdf_returns_400(client: TestClient):
+    doc = fitz.open()
+    doc.new_page().insert_text((72, 100), "Secret")
+    raw = doc.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="user")
+    doc.close()
+
+    resp = client.post("/v1/analyze", files={"file": ("secret.pdf", raw, "application/pdf")})
+    assert resp.status_code == 400
+    assert "encrypted" in resp.json()["detail"]
+
+
 def test_analyze_decompression_bomb_returns_400(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
