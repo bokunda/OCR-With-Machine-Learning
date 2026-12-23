@@ -26,6 +26,9 @@ services:
 
   web:
     <<: *logging
+    environment:
+      # Only Caddy can reach nginx here, and it writes this header itself.
+      VISITOR_ADDRESS: $$http_x_forwarded_for
     ports: !reset []
 
   caddy:

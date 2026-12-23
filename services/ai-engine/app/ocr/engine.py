@@ -8,6 +8,7 @@ import pytesseract
 from pytesseract import Output
 from rapidocr import RapidOCR
 
+from app.ocr.doubt import WEAK_CHARACTER_MAX, report_weakest_spots
 from app.schemas import BoundingBox, OcrLineDto
 from app.vision.geometry import clamp01
 from app.vision.preprocess import preprocess_for_ocr
@@ -35,6 +36,7 @@ class OcrEngine:
 
     def __init__(self) -> None:
         self._rapid = RapidOCR(params={"Global.log_level": "warning"})
+        report_weakest_spots(self._rapid)
         self._lock = threading.Lock()
 
     def available_backends(self) -> list[str]:
@@ -75,7 +77,10 @@ class OcrEngine:
         raw_lines: list[tuple[str, float, BoundingBox]] = []
         for words in grouped.values():
             line_text = " ".join(entry[0] for entry in words)
-            mean_conf = (sum(entry[1] for entry in words) / len(words)) / 100.0
+            confidence = (sum(entry[1] for entry in words) / len(words)) / 100.0
+            weakest_word = min(entry[1] for entry in words) / 100.0
+            if weakest_word < WEAK_CHARACTER_MAX:
+                confidence = weakest_word
             x1 = min(entry[2] for entry in words) / w
             y1 = min(entry[3] for entry in words) / h
             x2 = max(entry[4] for entry in words) / w
@@ -83,7 +88,7 @@ class OcrEngine:
             raw_lines.append(
                 (
                     line_text,
-                    mean_conf,
+                    confidence,
                     BoundingBox(
                         x1=clamp01(x1),
                         y1=clamp01(y1),

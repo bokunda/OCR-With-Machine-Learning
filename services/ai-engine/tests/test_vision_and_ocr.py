@@ -7,6 +7,7 @@ from PIL import Image
 import pymupdf as fitz
 import pytest
 
+from app.ocr.doubt import weakest_spot
 from app.ocr.engine import OcrEngine
 from app.ocr.pdf_renderer import MAX_FILE_BYTES, MAX_PAGE_SIDE_PX, InvalidDocumentError, load_document_pages
 from app.vision.face_detector import FaceDetector
@@ -219,3 +220,63 @@ def test_tesseract_hint_is_normalized_and_missing_binary_falls_back(monkeypatch:
     assert len(calls) == 1
     assert backend == "rapidocr"
     assert lines == []
+
+
+def test_lines_with_a_dropped_space_or_weak_character_are_not_reported_as_certain():
+    engine = OcrEngine()
+
+    def confidences(name: str) -> dict[str, float]:
+        pages, _ = load_document_pages((SAMPLE_DIR / name).read_bytes(), name)
+        lines, _ = engine.extract_lines(pages[0])
+        return {line.text: line.confidence for line in lines}
+
+    id_card = confidences("id-driver-license.png")
+    # The card says "E NONE" and "DRIVER LICENSE".
+    assert id_card["ENONE"] < 0.95
+    assert id_card["DRIVERLICENSE"] < 0.95
+    assert id_card["MOTORIST"] > 0.95
+    assert id_card["2345 ANYWHERE STREET"] > 0.95
+
+    form = confidences("form-application.jpg")
+    weak = next(conf for text, conf in form.items() if text.startswith("Please send copy"))
+    # Lowered, but still above the score at which RapidOCR drops a line.
+    assert 0.5 <= weak < 0.6
+    assert form["Rental Invoice"] > 0.95
+
+
+def test_weakest_spot():
+    space = 3
+
+    def steps(*rows: list[float]) -> np.ndarray:
+        return np.array(rows, dtype=np.float32)
+
+    sure_a, sure_b, blank = [0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0]
+    assert weakest_spot(steps(sure_a, blank, sure_b), space) == 1.0
+    assert weakest_spot(steps(blank, blank), space) == 1.0
+    assert weakest_spot(steps(sure_a, [0.7, 0, 0, 0.3], sure_b), space) == pytest.approx(0.7)
+    # A space that was read is no dropped space, however unsure.
+    assert weakest_spot(steps(sure_a, [0.45, 0, 0, 0.55], sure_b), space) == 1.0
+    assert weakest_spot(steps(sure_a, [0.3, 0.2, 0.5, 0]), space) == pytest.approx(0.5)
+
+
+def test_tesseract_line_is_as_sure_as_its_weak_word(monkeypatch: pytest.MonkeyPatch):
+    import pytesseract
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/tesseract")
+    monkeypatch.setattr(
+        pytesseract,
+        "image_to_data",
+        lambda *args, **kwargs: {
+            "block_num": [1, 1],
+            "par_num": [1, 1],
+            "line_num": [1, 1],
+            "left": [0, 50],
+            "top": [0, 0],
+            "width": [40, 40],
+            "height": [20, 20],
+            "conf": ["97", "41"],
+            "text": ["Ime:", "Mzrko"],
+        },
+    )
+    lines, _ = OcrEngine().extract_lines(np.full((600, 800, 3), 255, dtype=np.uint8), language_hint="srp")
+    assert lines[0].confidence == pytest.approx(0.41)
