@@ -86,7 +86,7 @@ describe('Document Studio interactive components', () => {
     expect(box0).toBeInTheDocument();
     expect(box1).toBeInTheDocument();
     expect(faceBox0).toBeInTheDocument();
-    expect(screen.getByText('[Face Detected]')).toBeInTheDocument();
+    expect(screen.getByText('Face')).toBeInTheDocument();
 
     const img = screen.getByRole('img', { name: /document page 1/i });
     expect(img).toHaveAttribute('src', '/api/documents/doc-1/pages/1/image?access_token=jwt-test-token');
@@ -131,7 +131,6 @@ describe('Document Studio interactive components', () => {
         predictedType="IdCard"
         confirmedType={null}
         isConfirmed={false}
-        confidence={0.91}
         probabilities={{ IdCard: 0.91, Document: 0.06, Form: 0.03 }}
         explainability={{
           signals: ['has_face_detected', 'id_keywords_matched'],
@@ -149,10 +148,10 @@ describe('Document Studio interactive components', () => {
     expect(screen.getByText('driver')).toBeInTheDocument();
     expect(screen.getByText('license')).toBeInTheDocument();
 
-    const select = screen.getByLabelText(/confirmed document type/i);
+    const select = screen.getByLabelText(/correct type/i);
     fireEvent.change(select, { target: { value: 'Form' } });
 
-    const confirmBtn = screen.getByRole('button', { name: /confirm & feed active learning/i });
+    const confirmBtn = screen.getByRole('button', { name: /confirm type/i });
     fireEvent.click(confirmBtn);
 
     expect(onConfirmType).toHaveBeenCalledTimes(1);

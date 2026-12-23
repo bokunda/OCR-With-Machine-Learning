@@ -1,95 +1,80 @@
-import { Braces } from 'lucide-react';
-
 interface ExtractedFieldsPanelProps {
   extractedFields: Record<string, unknown>;
 }
 
 function formatFieldLabel(key: string): string {
-  return key
+  const words = key
     .replace(/_/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function renderFieldValue(value: unknown) {
-  if (value === null || value === undefined || value === '') {
-    return <span className="italic text-slate-500">Not detected</span>;
-  }
+function isKeyValue(value: unknown): value is { key: string; value: string } {
+  return isPlainObject(value) && 'key' in value && 'value' in value;
+}
 
+function FieldValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
+    return <span className="text-soft">Not found</span>;
+  }
   if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return <span className="italic text-slate-500">None</span>;
-    }
-
     return (
-      <div className="flex flex-wrap gap-1.5">
+      <ul>
         {value.map((item, idx) => (
-          <span
-            key={idx}
-            className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-xs text-slate-200"
-          >
-            {isPlainObject(item) ? JSON.stringify(item) : String(item)}
-          </span>
+          <li key={idx} className="font-mono text-sm leading-7 break-words">
+            {isKeyValue(item) ? (
+              <>
+                <span className="text-soft">{item.key}:</span> {item.value}
+              </>
+            ) : isPlainObject(item) ? (
+              JSON.stringify(item)
+            ) : (
+              String(item)
+            )}
+          </li>
         ))}
-      </div>
+      </ul>
     );
   }
-
   if (isPlainObject(value)) {
-    const nestedEntries = Object.entries(value);
-    if (nestedEntries.length === 0) {
-      return <span className="italic text-slate-500">Empty</span>;
-    }
-
     return (
-      <dl className="space-y-1.5">
-        {nestedEntries.map(([subKey, subVal]) => (
-          <div
-            key={subKey}
-            className="flex flex-wrap items-baseline justify-between gap-2 rounded bg-slate-900/70 px-2 py-1 text-xs"
-          >
-            <dt className="font-medium text-slate-400">{subKey}</dt>
-            <dd className="font-mono text-slate-200">
-              {subVal === null || subVal === undefined ? '—' : String(subVal)}
-            </dd>
-          </div>
+      <ul>
+        {Object.entries(value).map(([key, item]) => (
+          <li key={key} className="font-mono text-sm leading-7 break-words">
+            <span className="text-soft">{key}:</span> {String(item ?? 'Not found')}
+          </li>
         ))}
-      </dl>
+      </ul>
     );
   }
-
-  return <span className="font-mono text-sm text-slate-100">{String(value)}</span>;
+  return <span className="font-mono text-base break-words">{String(value)}</span>;
 }
 
 export function ExtractedFieldsPanel({ extractedFields }: ExtractedFieldsPanelProps) {
   const entries = Object.entries(extractedFields ?? {});
 
   if (entries.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 p-6 text-center text-sm text-slate-400">
-        No structured fields were extracted for this document.
-      </div>
-    );
+    return <p className="px-6 py-10 text-soft">No fields were found in this document.</p>;
   }
 
   return (
-    <div className="grid grid-cols-1 gap-3">
+    <dl>
       {entries.map(([key, value]) => (
         <div
           key={key}
-          className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 transition hover:border-slate-700"
+          className="grid gap-x-4 border-b border-rule px-4 py-3 sm:grid-cols-[11rem_1fr] sm:px-6"
         >
-          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-300">
-            <Braces className="h-3.5 w-3.5 text-indigo-400" />
-            <span>{formatFieldLabel(key)}</span>
-          </div>
-          <div>{renderFieldValue(value)}</div>
+          <dt className="font-semibold text-soft">{formatFieldLabel(key)}</dt>
+          <dd className="min-w-0">
+            <FieldValue value={value} />
+          </dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }

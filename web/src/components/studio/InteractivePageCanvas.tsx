@@ -1,16 +1,7 @@
 import { useState, type MouseEvent as ReactMouseEvent } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  RotateCw,
-  ScanFace,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Minus, Plus, RotateCw } from 'lucide-react';
 import { buildProtectedImageUrl } from '../../api/client';
+import { confidenceColor } from '../common/CategoryBadge';
 import type { DocumentPageDto } from '../../types/api';
 
 interface InteractivePageCanvasProps {
@@ -25,10 +16,7 @@ interface InteractivePageCanvasProps {
 }
 
 function getBoxStrokeColor(confidence: number, isHighlighted: boolean): string {
-  if (isHighlighted) return '#22d3ee';
-  if (confidence >= 0.85) return '#34d399';
-  if (confidence >= 0.6) return '#fbbf24';
-  return '#fb7185';
+  return isHighlighted ? 'var(--color-ink)' : confidenceColor(confidence);
 }
 
 export function InteractivePageCanvas({
@@ -74,133 +62,79 @@ export function InteractivePageCanvas({
   const protectedSrc = page ? buildProtectedImageUrl(page.imageUrl, accessToken) : '';
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70">
-      {/* Canvas Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/60 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleZoomOut}
-            aria-label="Zoom Out"
-            title="Zoom Out"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Zoom Out</span>
-          </button>
-          <span className="min-w-[3.25rem] text-center font-mono text-xs text-slate-300">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            aria-label="Zoom In"
-            title="Zoom In"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Zoom In</span>
+    <div className="flex h-full min-h-0 flex-col bg-table text-[#d8e8d2]">
+      <div className="flex flex-wrap items-center justify-between border-b border-table-line px-2">
+        <div className="flex items-center">
+          <button type="button" onClick={handleZoomOut} aria-label="Zoom out" title="Zoom out" className="tool">
+            <Minus className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={handleReset}
-            aria-label="Reset 100%"
-            title="Reset 100%"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+            aria-label="Reset view"
+            title="Reset view"
+            className="tool w-14 font-mono text-xs"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
-            <span>Reset 100%</span>
+            {Math.round(zoom * 100)}%
           </button>
-          <button
-            type="button"
-            onClick={handleRotate}
-            aria-label="Rotate 90°"
-            title="Rotate 90°"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
-          >
-            <RotateCw className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Rotate 90°</span>
+          <button type="button" onClick={handleZoomIn} aria-label="Zoom in" title="Zoom in" className="tool">
+            <Plus className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={handleRotate} aria-label="Rotate" title="Rotate" className="tool">
+            <RotateCw className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={() => setShowBoxes((v) => !v)}
-            aria-label="Toggle Boxes"
+            aria-label="Show boxes"
+            title={showBoxes ? 'Hide boxes' : 'Show boxes'}
             aria-pressed={showBoxes}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              showBoxes
-                ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-200'
-                : 'border-slate-700/80 bg-slate-900 text-slate-400 hover:text-slate-200'
-            }`}
+            className="tool"
           >
-            {showBoxes ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            <span>Toggle Boxes</span>
+            {showBoxes ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
           </button>
         </div>
 
-        {/* Page Selector */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center text-sm">
           <button
             type="button"
             onClick={() => onPageChange(Math.max(1, currentPage - 1))}
             disabled={currentPage <= 1}
-            aria-label="Previous Page"
-            className="rounded-lg border border-slate-700/80 bg-slate-900 p-1.5 text-slate-300 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Previous page"
+            className="tool"
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="px-1.5 font-mono text-xs text-slate-300">
+          <span className="tabular-nums">
             Page {currentPage} of {Math.max(1, pageCount)}
           </span>
           <button
             type="button"
             onClick={() => onPageChange(Math.min(pageCount, currentPage + 1))}
             disabled={currentPage >= pageCount}
-            aria-label="Next Page"
-            className="rounded-lg border border-slate-700/80 bg-slate-900 p-1.5 text-slate-300 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Next page"
+            className="tool"
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Confidence Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 bg-slate-950/30 px-3 py-1.5 text-[11px] text-slate-400">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm border border-emerald-400 bg-emerald-400/20" />
-            High (&ge;85%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm border border-amber-400 bg-amber-400/20" />
-            Medium (60–84%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm border border-rose-400 bg-rose-400/20" />
-            Low (&lt;60%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-sky-400 bg-sky-400/15" />
-            Face Detected
-          </span>
-        </div>
-        <span className="text-slate-500">Drag canvas to pan • Hover box to inspect line</span>
-      </div>
-
-      {/* Interactive Pan/Zoom Stage */}
+      {/* Pan and zoom stage */}
       <div
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        className={`relative flex flex-1 items-center justify-center overflow-auto bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:20px_20px] p-6 ${
+        className={`relative flex min-h-[300px] flex-1 items-center justify-center overflow-hidden p-6 ${
           dragOrigin ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
         {!page ? (
-          <div className="text-sm text-slate-400">No rendered page available for this document.</div>
+          <p>This document has no page image.</p>
         ) : (
           <div
-            className="relative inline-block max-w-full shadow-2xl shadow-black/60 transition-transform duration-150 ease-out"
+            className="relative inline-block max-w-full"
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
               transformOrigin: 'center center',
@@ -210,7 +144,7 @@ export function InteractivePageCanvas({
               src={protectedSrc}
               alt={`Document page ${page.pageNumber}`}
               draggable={false}
-              className="block max-h-[72vh] w-auto select-none rounded-md border border-slate-700/80 bg-white object-contain"
+              className="block max-h-[calc(100dvh-24rem)] w-auto max-w-full bg-white object-contain select-none"
             />
 
             {showBoxes && (
@@ -234,11 +168,11 @@ export function InteractivePageCanvas({
                         y={y}
                         width={width}
                         height={height}
-                        fill="rgba(56, 189, 248, 0.12)"
-                        stroke="#38bdf8"
-                        strokeWidth={3}
-                        strokeDasharray="10 6"
-                        rx={4}
+                        fill="none"
+                        stroke="var(--color-ink)"
+                        strokeWidth={2.5}
+                        strokeDasharray="7 5"
+                        vectorEffect="non-scaling-stroke"
                       />
                     );
                   })}
@@ -261,15 +195,12 @@ export function InteractivePageCanvas({
                         y={y}
                         width={width}
                         height={height}
-                        fill={
-                          isHighlighted
-                            ? 'rgba(250, 204, 21, 0.24)'
-                            : 'rgba(15, 23, 42, 0.04)'
-                        }
+                        fill={isHighlighted ? 'var(--color-marker)' : 'transparent'}
+                        fillOpacity={0.55}
                         stroke={strokeColor}
-                        strokeWidth={isHighlighted ? 3.5 : 2}
-                        rx={2}
-                        className="cursor-pointer transition-colors"
+                        strokeWidth={isHighlighted ? 2.5 : 1.5}
+                        vectorEffect="non-scaling-stroke"
+                        className="cursor-pointer"
                         onMouseEnter={() => onHoverLine(line.lineIndex)}
                         onMouseLeave={() => onHoverLine(null)}
                         onClick={() => onSelectLine?.(line.lineIndex)}
@@ -278,7 +209,7 @@ export function InteractivePageCanvas({
                   })}
                 </svg>
 
-                {/* Crisp non-distorted [Face Detected] overlay badges */}
+                {/* HTML rather than SVG text, which the stretched viewBox would distort. */}
                 {page.faceBoxes.map((face, idx) => (
                   <div
                     key={`face-badge-${idx}`}
@@ -286,18 +217,29 @@ export function InteractivePageCanvas({
                       left: `${face.x1 * 100}%`,
                       top: `${Math.max(0, face.y1 * 100)}%`,
                     }}
-                    className="pointer-events-none absolute -translate-y-full pb-1"
+                    className="pointer-events-none absolute -translate-y-full bg-ink px-1.5 text-xs font-semibold text-sheet"
                   >
-                    <span className="inline-flex items-center gap-1 rounded bg-sky-500/90 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-slate-950 shadow">
-                      <ScanFace className="h-3 w-3" />
-                      [Face Detected]
-                    </span>
+                    Face
                   </div>
                 ))}
               </>
             )}
           </div>
         )}
+      </div>
+
+      <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-table-line px-4 py-2 text-sm">
+        <span>How sure the reading is:</span>
+        {[
+          { label: '85% and up', color: 'var(--color-good)' },
+          { label: '60 to 84%', color: 'var(--color-fair)' },
+          { label: 'below 60%', color: 'var(--color-poor)' },
+        ].map(({ label, color }) => (
+          <span key={label} className="inline-flex items-center gap-1.5">
+            <span className="h-3 w-4 border-2 bg-white" style={{ borderColor: color }} />
+            {label}
+          </span>
+        ))}
       </div>
     </div>
   );

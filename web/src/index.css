@@ -1,30 +1,186 @@
+@import "@fontsource-variable/sofia-sans";
+@import "@fontsource-variable/sofia-sans-extra-condensed";
+@import "@fontsource-variable/martian-mono/wdth.css";
 @import "tailwindcss";
 
+/*
+ * The interface is an accounting ledger: eye-ease green paper, ruled lines, a red
+ * double margin and yellow marker. Marker yellow always means "this line on the scan".
+ */
+@theme {
+  --font-sans: "Sofia Sans Variable", "Segoe UI", sans-serif;
+  --font-display: "Sofia Sans Extra Condensed Variable", "Arial Narrow", sans-serif;
+  --font-mono: "Martian Mono Variable", ui-monospace, Consolas, monospace;
+
+  --color-paper: #dfead6;
+  --color-sheet: #f1f7eb;
+  --color-rule: #a9c4a2;
+  --color-ink: #10271e;
+  --color-soft: #48604f;
+  --color-table: #17342a;
+  --color-table-line: #2d5244;
+  --color-marker: #ffe45c;
+  --color-margin: #c22a1f;
+  --color-good: #1b7547;
+  --color-fair: #8d5a00;
+  --color-poor: #c22a1f;
+}
+
 @layer base {
-  html {
-    color-scheme: dark;
-  }
-
   body {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-marker);
+    color: var(--color-ink);
+  }
+
+  * {
+    scrollbar-color: var(--color-rule) transparent;
   }
 }
 
-/* Custom subtle scrollbars for dark studio panes */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.4rem 1rem;
+    border: 2px solid var(--color-ink);
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+    transition: background-color 120ms, color 120ms;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--color-marker);
+    color: var(--color-ink);
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  .btn-solid {
+    background: var(--color-ink);
+    color: var(--color-sheet);
+  }
+
+  .link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--color-rule);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+  .link:hover:not(:disabled) {
+    text-decoration-color: currentColor;
+  }
+  .link:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  /* Written on the line, not in a box. */
+  .field {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.35rem 0.1rem;
+    border: 0;
+    border-bottom: 2px solid var(--color-ink);
+    background: transparent;
+    font-size: 1.0625rem;
+    outline: none;
+  }
+  .field::placeholder {
+    color: var(--color-soft);
+  }
+  .field:focus {
+    background: color-mix(in srgb, var(--color-marker) 55%, transparent);
+  }
+
+  .heading {
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 0.92;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+
+  /* The accountant's closing line under a total. */
+  .double-rule {
+    border-bottom: 6px double var(--color-ink);
+  }
+
+  .notice {
+    border-left: 6px solid var(--color-ink);
+    background: var(--color-sheet);
+    padding: 0.6rem 1rem;
+    white-space: pre-line;
+  }
+  .notice-error {
+    border-color: var(--color-poor);
+    color: var(--color-poor);
+    font-weight: 600;
+  }
+
+  .tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    color: #d8e8d2;
+  }
+  .tool:hover:not(:disabled) {
+    background: var(--color-table-line);
+    color: #fff;
+  }
+  .tool:disabled {
+    cursor: not-allowed;
+    opacity: 0.35;
+  }
+  .tool:focus-visible {
+    outline-color: var(--color-marker);
+    outline-offset: -3px;
+  }
 }
 
-::-webkit-scrollbar-track {
-  background: #0f172a;
+@keyframes read-line {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
 }
 
-::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 9999px;
+.read-line {
+  animation: read-line 420ms cubic-bezier(0.3, 0, 0.2, 1) both;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

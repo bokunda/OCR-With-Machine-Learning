@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from 'react';
-import { FileUp, Loader2, Trash2, UploadCloud, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { apiClient, ApiError } from '../../api/client';
 import type { DocumentDetailDto, LanguageHint } from '../../types/api';
 
@@ -12,11 +12,11 @@ interface UploadModalProps {
 }
 
 const LANGUAGE_OPTIONS: Array<{ value: LanguageHint; label: string }> = [
-  { value: 'auto', label: 'Auto Detect (Recommended)' },
-  { value: 'eng', label: 'English (eng)' },
-  { value: 'srp_latn', label: 'Serbian Latin (srp_latn)' },
-  { value: 'srp', label: 'Serbian Cyrillic (srp)' },
-  { value: 'multilingual', label: 'Multilingual (eng + srp)' },
+  { value: 'auto', label: 'Detect automatically' },
+  { value: 'eng', label: 'English' },
+  { value: 'srp_latn', label: 'Serbian, Latin script' },
+  { value: 'srp', label: 'Serbian, Cyrillic script' },
+  { value: 'multilingual', label: 'English and Serbian mixed' },
 ];
 
 export function UploadModal({
@@ -50,7 +50,7 @@ export function UploadModal({
     setError(null);
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDragging(false);
     appendFiles(e.dataTransfer.files);
@@ -94,47 +94,99 @@ export function UploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-table/85 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-modal-title"
+      onKeyDown={(e) => e.key === 'Escape' && !uploading && handleClose()}
     >
-      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div>
-            <h2 id="upload-modal-title" className="text-base font-semibold text-white">
-              Upload &amp; Analyze Documents
-            </h2>
-            <p className="text-xs text-slate-400">
-              Destination folder: <span className="font-medium text-indigo-300">{folderName}</span>
-            </p>
-          </div>
+      <div className="w-full max-w-2xl border-2 border-ink bg-sheet p-6 sm:p-8">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="upload-modal-title" className="heading text-5xl">
+            Upload to {folderName}
+          </h2>
           <button
             type="button"
             onClick={handleClose}
             disabled={uploading}
-            aria-label="Close upload modal"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-40"
+            aria-label="Close"
+            className="p-1 hover:bg-marker disabled:opacity-40"
           >
-            <X className="h-4 w-4" />
+            <X className="h-6 w-6" />
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
-          {/* Language Hint */}
-          <div>
-            <label
-              htmlFor="upload-language-hint"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
-            >
-              OCR Language Hint
+        <button
+          type="button"
+          disabled={uploading}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={`mt-6 w-full border-2 border-dashed border-ink px-6 py-10 text-left disabled:opacity-50 ${
+            dragging ? 'bg-marker' : 'bg-paper hover:bg-marker/50'
+          }`}
+        >
+          <span className="block text-xl font-bold">Drop files here, or click to choose</span>
+          <span className="mt-1 block text-soft">
+            PNG, JPG, WEBP, TIFF or PDF, up to 20 MB each. Only the first 10 pages of a PDF are read.
+          </span>
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept=".png,.jpg,.jpeg,.webp,.tif,.tiff,.pdf"
+          onChange={(e) => {
+            appendFiles(e.target.files);
+            e.target.value = ''; // Allow re-selecting the same file after removing it
+          }}
+          className="hidden"
+        />
+
+        {files.length > 0 && (
+          <ul className="mt-4 max-h-48 overflow-y-auto border-t border-rule">
+            {files.map((file, idx) => (
+              <li
+                key={`${file.name}-${idx}`}
+                className="flex items-center gap-4 border-b border-rule py-1.5"
+              >
+                <span className="min-w-0 flex-1 truncate font-semibold">{file.name}</span>
+                <span className="font-mono text-xs text-soft">{(file.size / 1024).toFixed(1)} KB</span>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label={`Remove ${file.name}`}
+                  className="p-1.5 text-soft hover:text-poor disabled:opacity-40"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {error && (
+          <div role="alert" className="notice notice-error mt-4">
+            {error}
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-5">
+          <div className="w-64">
+            <label htmlFor="upload-language-hint" className="block text-sm font-semibold text-soft">
+              Language of the text
             </label>
             <select
               id="upload-language-hint"
               value={languageHint}
               disabled={uploading}
               onChange={(e) => setLanguageHint(e.target.value as LanguageHint)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
+              className="field"
             >
               {LANGUAGE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -143,102 +195,21 @@ export function UploadModal({
               ))}
             </select>
           </div>
-
-          {/* Dropzone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition ${
-              dragging
-                ? 'border-indigo-400 bg-indigo-500/10'
-                : 'border-slate-700 bg-slate-950/50 hover:border-slate-600 hover:bg-slate-950/80'
-            }`}
-          >
-            <UploadCloud className="mb-2 h-8 w-8 text-indigo-400" />
-            <p className="text-sm font-medium text-slate-200">
-              Drag &amp; drop images or PDFs here, or click to browse
-            </p>
-            <p className="mt-1 text-xs text-slate-400">
-              PNG, JPG, WEBP, TIFF or PDF, up to 20 MB each. The first 10 pages of a PDF are analyzed.
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".png,.jpg,.jpeg,.webp,.tif,.tiff,.pdf"
-              onChange={(e) => {
-                appendFiles(e.target.files);
-                e.target.value = ''; // Allow re-selecting the same file after removing it
-              }}
-              className="hidden"
-            />
-          </div>
-
-          {/* Selected files list */}
-          {files.length > 0 && (
-            <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-2.5">
-              {files.map((file, idx) => (
-                <div
-                  key={`${file.name}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileUp className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-                    <span className="truncate font-medium text-slate-200">{file.name}</span>
-                    <span className="shrink-0 font-mono text-[11px] text-slate-400">
-                      {(file.size / 1024).toFixed(1)} KB
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={uploading}
-                    onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    aria-label={`Remove ${file.name}`}
-                    className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs whitespace-pre-line text-rose-200">
-              {error}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={uploading}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
-          >
-            Cancel
-          </button>
           <button
             type="button"
             onClick={() => void handleSubmit()}
             disabled={uploading || files.length === 0}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn btn-solid text-lg"
           >
             {uploading ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>
-                  Analyzing {progress.current} of {progress.total}...
-                </span>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Reading {progress.current} of {progress.total}…
               </>
+            ) : files.length === 0 ? (
+              'Upload'
             ) : (
-              <span>Upload &amp; Run Pipeline ({files.length})</span>
+              `Upload ${files.length} ${files.length === 1 ? 'file' : 'files'}`
             )}
           </button>
         </div>

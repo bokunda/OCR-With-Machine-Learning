@@ -28,10 +28,10 @@ jobs:
             libgl1 \
             libglib2.0-0
 
-      - name: Install uv and Python 3.11
+      - name: Install uv and Python 3.14
         uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.11"
+          python-version: "3.14"
           enable-cache: true
           cache-dependency-glob: "services/ai-engine/uv.lock"
 
@@ -42,16 +42,16 @@ jobs:
         run: uv run pytest -v
 
   core-api:
-    name: .NET 9 Core API (xUnit)
+    name: .NET 10 Core API (xUnit)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 9 SDK
+      - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: "10.0.x"
 
       - name: Restore dependencies
         run: dotnet restore services/core-api/GlyphLedger.sln

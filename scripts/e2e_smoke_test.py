@@ -2,7 +2,7 @@
 """
 GlyphLedger — Live End-to-End Cross-Service Integration Smoke Test.
 
-Boots LIVE `services/ai-engine` (FastAPI/Uvicorn) and LIVE `services/core-api` (.NET 9 Kestrel)
+Boots LIVE `services/ai-engine` (FastAPI/Uvicorn) and LIVE `services/core-api` (.NET 10 Kestrel)
 on ephemeral localhost ports with isolated temporary SQLite DB, file storage, and model directories,
 then verifies the complete user & ML workflow across both services:
   1. Demo Seed Login (`demo@glyphledger.local` / `Demo1234!`) & pre-seeded "Sample Documents" folder (4 docs)
@@ -129,7 +129,7 @@ def main() -> int:
         ai_base_url = f"http://127.0.0.1:{ai_port}"
         api_base_url = f"http://127.0.0.1:{api_port}"
 
-        print(f"[0/6] Building .NET 9 Core API before boot...")
+        print(f"[0/6] Building .NET 10 Core API before boot...")
         subprocess.run(
             ["dotnet", "build", str(CORE_API_CSPROJ), "-c", "Debug", "--nologo", "-v", "q"],
             cwd=str(REPO_ROOT),
@@ -182,7 +182,7 @@ def main() -> int:
             "DemoSeed__SampleDocumentsPath": str(SAMPLE_DOCS_DIR),
             "Jwt__SigningKey": "GlyphLedger-E2E-Live-Integration-Signing-Key-2026-Secure!",
         }
-        print(f"[0/6] Starting live .NET 9 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
+        print(f"[0/6] Starting live .NET 10 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
         api_proc = subprocess.Popen(
             [
                 "dotnet",

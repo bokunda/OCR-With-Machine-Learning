@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytesseract
 from pytesseract import Output
-from rapidocr_onnxruntime import RapidOCR
+from rapidocr import RapidOCR
 
 from app.schemas import BoundingBox, OcrLineDto
 from app.vision.geometry import clamp01
@@ -34,7 +34,7 @@ class OcrEngine:
     """Dual local OCR engine: RapidOCR (default) + optional Tesseract for Serbian/multilingual."""
 
     def __init__(self) -> None:
-        self._rapid = RapidOCR()
+        self._rapid = RapidOCR(params={"Global.log_level": "warning"})
         self._lock = threading.Lock()
 
     def available_backends(self) -> list[str]:
@@ -97,14 +97,14 @@ class OcrEngine:
     def _extract_with_rapidocr(self, processed_img: np.ndarray) -> list[OcrLineDto]:
         h, w = processed_img.shape[:2]
         with self._lock:
-            result, _ = self._rapid(processed_img)
+            result = self._rapid(processed_img)
 
-        if not result:
+        # All three are None when nothing was detected.
+        if result.boxes is None or result.txts is None or result.scores is None:
             return []
 
         raw_lines: list[tuple[str, float, BoundingBox]] = []
-        for item in result:
-            quad, text, score = item[0], item[1], item[2]
+        for quad, text, score in zip(result.boxes, result.txts, result.scores, strict=True):
             cleaned = str(text).strip()
             if not cleaned:
                 continue
@@ -131,12 +131,12 @@ class OcrEngine:
         language_hint: str = "auto",
     ) -> tuple[list[OcrLineDto], str]:
         """Run preprocessing + OCR and return normalized top-to-bottom OcrLineDtos."""
-        processed = preprocess_for_ocr(bgr_image)
         hint = (language_hint or "").strip().lower()
         if shutil.which("tesseract") is not None and hint in _TESSERACT_LANG_HINTS:
             try:
-                return self._extract_with_tesseract(processed), "tesseract"
+                return self._extract_with_tesseract(preprocess_for_ocr(bgr_image)), "tesseract"
             except (pytesseract.TesseractError, pytesseract.TesseractNotFoundError) as exc:
                 logger.warning("Tesseract failed (%s); falling back to RapidOCR.", exc)
 
-        return self._extract_with_rapidocr(processed), "rapidocr"
+        # RapidOCR scales its own input; upscaling first makes it misread small scans.
+        return self._extract_with_rapidocr(preprocess_for_ocr(bgr_image, upscale_small=False)), "rapidocr"

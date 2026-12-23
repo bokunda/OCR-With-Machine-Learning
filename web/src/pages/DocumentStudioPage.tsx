@@ -1,20 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ChevronDown,
-  Download,
-  Loader2,
-  Lock,
-  LockOpen,
-  RefreshCw,
-  Save,
-  ScanFace,
-  Unlock,
-  Users,
-} from 'lucide-react';
+import { ArrowLeft, Loader2, Lock } from 'lucide-react';
+import { flushSync } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client';
-import { StatusBadge } from '../components/common/CategoryBadge';
+import { categoryLabel } from '../components/common/CategoryBadge';
 import { ClassificationCard } from '../components/studio/ClassificationCard';
 import { ExtractedFieldsPanel } from '../components/studio/ExtractedFieldsPanel';
 import { InteractivePageCanvas } from '../components/studio/InteractivePageCanvas';
@@ -40,8 +29,9 @@ export function DocumentStudioPage() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
+  const [focusedLineIndex, setFocusedLineIndex] = useState<number | null>(null);
   const [editedTexts, setEditedTexts] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState<'lines' | 'fields'>('lines');
+  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type'>('lines');
 
   const [saving, setSaving] = useState(false);
   const [locking, setLocking] = useState(false);
@@ -159,7 +149,7 @@ export function DocumentStudioPage() {
         if (state.isLocked && state.lockedByUserId !== user?.id) {
           setError(`Document is currently locked by ${state.lockedByUsername ?? 'another user'}.`);
         } else {
-          setBanner('Edit lock acquired for 15 minutes.');
+          setBanner('This document is yours to edit for 15 minutes.');
         }
       }
     } catch (err) {
@@ -182,7 +172,7 @@ export function DocumentStudioPage() {
         : await apiClient.releaseLock(doc.id);
       if (state) {
         setLockState(state);
-        setBanner('Edit lock released.');
+        setBanner('Editing finished. Others can edit now.');
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to release lock.');
@@ -211,7 +201,7 @@ export function DocumentStudioPage() {
     setBanner(null);
     try {
       await saveLinesInternal();
-      setBanner('OCR lines saved and ML classification refreshed.');
+      setBanner('Changes saved and the type checked again.');
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
@@ -237,8 +227,8 @@ export function DocumentStudioPage() {
       if (state) setLockState(state);
       setBanner(
         hasUnsavedChanges
-          ? 'Changes saved and edit lock released.'
-          : 'Edit lock released.',
+          ? 'Changes saved. Others can edit now.'
+          : 'Editing finished. Others can edit now.',
       );
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
@@ -254,7 +244,7 @@ export function DocumentStudioPage() {
     if (!doc) return;
     if (
       hasUnsavedChanges &&
-      !window.confirm('Re-running OCR replaces every line and discards your unsaved edits. Continue?')
+      !window.confirm('Reading again replaces every line and discards your unsaved changes. Continue?')
     ) {
       return;
     }
@@ -266,7 +256,7 @@ export function DocumentStudioPage() {
       setDoc(updated);
       setEditedTexts(buildLineTextMap(updated));
       setCurrentPage(1);
-      setBanner('Re-ran OCR, vision face detection, and ML classification.');
+      setBanner('The document was read again.');
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
@@ -314,316 +304,229 @@ export function DocumentStudioPage() {
 
   if (loading) {
     return (
-      <div className="flex h-[75vh] items-center justify-center text-sm text-slate-400">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-indigo-400" />
-        Loading Document Studio...
-      </div>
+      <p className="flex flex-1 items-center justify-center gap-2 text-lg text-soft">
+        <Loader2 className="h-5 w-5 animate-spin" />
+        Opening the document…
+      </p>
     );
   }
 
   if (!doc) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <p className="text-sm text-rose-300">{error ?? 'Document not found.'}</p>
-        <Link
-          to="/workspace"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Workspace
+      <div className="mx-auto w-full max-w-[1500px] px-4 py-16 sm:px-8">
+        <h1 className="heading text-6xl">This document can’t be opened</h1>
+        <p className="mt-3 text-lg text-poor">{error ?? 'It may have been deleted.'}</p>
+        <Link to="/workspace" className="btn mt-6">
+          Back to documents
         </Link>
       </div>
     );
   }
 
-  const displayViewers =
-    viewers.length > 0
-      ? viewers
-      : user
-        ? [{ userId: user.id, username: user.username }]
-        : [];
+  const otherViewers = viewers.filter((v) => v.userId !== user?.id);
+  const connectionProblem = connectionStatus !== 'connected';
+  const tabs = [
+    { key: 'lines', label: 'Text', detail: String(activePage?.lines.length ?? 0) },
+    { key: 'fields', label: 'Fields', detail: String(Object.keys(doc.extractedFields ?? {}).length) },
+    { key: 'type', label: 'Type', detail: categoryLabel(doc.confirmedType ?? doc.predictedType) },
+  ] as const;
 
   return (
-    <div className="mx-auto flex max-w-[1600px] flex-col gap-4 px-4 py-4 sm:px-6">
-      {/* Studio Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link
-            to="/workspace"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Workspace</span>
+    <div className="flex flex-1 flex-col lg:min-h-0">
+      <header className="mx-auto flex w-full max-w-[1500px] flex-wrap items-end justify-between gap-x-8 gap-y-4 px-4 pt-2 pb-4 sm:px-8">
+        <div className="min-w-0">
+          <Link to="/workspace" className="inline-flex items-center gap-1.5 text-soft hover:text-ink">
+            <ArrowLeft className="h-4 w-4" />
+            {doc.folderName || 'Documents'}
           </Link>
-
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-sm font-bold text-white sm:text-base">
-                {doc.originalFileName}
-              </h1>
-              <StatusBadge status={doc.status} />
-              {doc.hasFace && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                  <ScanFace className="h-3 w-3" />
-                  Face Detected ({doc.faceCount})
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Folder: {doc.folderName || 'Workspace'} &bull; {doc.pageCount}{' '}
-              {doc.pageCount === 1 ? 'page' : 'pages'} &bull; Uploaded by @{doc.uploadedByUsername}
-            </p>
-          </div>
+          <h1 className="heading mt-1 text-[clamp(2rem,4.5vw,3.5rem)] break-all">{doc.originalFileName}</h1>
+          <p className="mt-1 text-soft">
+            {isLockedByMe
+              ? 'You are editing. Nobody else can change this document.'
+              : lockedByOtherUsername
+                ? `${lockedByOtherUsername} is editing.`
+                : 'Nobody is editing.'}
+            {otherViewers.length > 0 && ` Also here: ${otherViewers.map((v) => v.username).join(', ')}.`}
+            {connectionProblem && ' Live updates are reconnecting.'}
+          </p>
         </div>
 
-        {/* Collaboration, Lock, Re-run & Export Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Live Viewers */}
-          <div
-            className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-1.5"
-            title={`SignalR status: ${connectionStatus}`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                connectionStatus === 'connected'
-                  ? 'bg-emerald-400'
-                  : connectionStatus === 'reconnecting' || connectionStatus === 'connecting'
-                    ? 'bg-amber-400 animate-pulse'
-                    : 'bg-slate-500'
-              }`}
-            />
-            <Users className="h-3.5 w-3.5 text-slate-400" />
-            <div className="flex items-center gap-1">
-              {displayViewers.map((v) => (
-                <span
-                  key={v.userId}
-                  className="rounded-md bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-slate-200"
-                >
-                  @{v.username}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Lock Status Pill */}
-          {lockedByOtherUsername ? (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200">
-              <Lock className="h-3.5 w-3.5" />
-              Locked by {lockedByOtherUsername}
-            </span>
-          ) : isLockedByMe ? (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200">
-              <Lock className="h-3.5 w-3.5" />
-              Editing (Locked by you)
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-xs font-medium text-slate-300">
-              <Unlock className="h-3.5 w-3.5" />
-              Unlocked
-            </span>
-          )}
-
-          {/* Lock / Save & Unlock Actions */}
+        <div className="flex flex-wrap items-center gap-3">
           {!isLocked && (
             <button
               type="button"
               disabled={locking}
               onClick={() => void handleAcquireLock()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+              className="btn btn-solid"
             >
-              <Lock className="h-3.5 w-3.5" />
-              <span>{locking ? 'Locking...' : 'Acquire Edit Lock'}</span>
+              <Lock className="h-4 w-4" />
+              {locking ? 'Reserving…' : 'Reserve for editing'}
             </button>
           )}
-
           {isLockedByMe && (
             <>
               <button
                 type="button"
                 disabled={saving || locking}
                 onClick={() => void handleSaveAndUnlock()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                className="btn btn-solid"
               >
-                <Save className="h-3.5 w-3.5" />
-                <span>Save &amp; Unlock</span>
+                Save and finish
               </button>
               <button
                 type="button"
                 disabled={locking || saving}
                 onClick={() => void handleReleaseLock()}
-                title="Release Lock"
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+                className="link"
               >
-                <LockOpen className="h-3.5 w-3.5" />
+                Finish without saving
               </button>
             </>
           )}
 
-          {/* Re-run OCR */}
-          <div className="flex items-center rounded-xl border border-slate-700 bg-slate-950">
+          <div className="flex">
             <select
-              aria-label="OCR language hint"
+              aria-label="Language of the text"
               value={reanalyzeHint}
               disabled={isReadOnly || reanalyzing}
               onChange={(e) => setReanalyzeHint(e.target.value as LanguageHint)}
-              className="rounded-l-xl bg-transparent px-2 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-50"
+              className="min-h-10 border-2 border-r-0 border-ink bg-transparent px-2 disabled:opacity-45"
             >
-              <option value="auto" className="bg-slate-900">
-                auto
-              </option>
-              <option value="eng" className="bg-slate-900">
-                eng
-              </option>
-              <option value="srp_latn" className="bg-slate-900">
-                srp_latn
-              </option>
-              <option value="srp" className="bg-slate-900">
-                srp
-              </option>
-              <option value="multilingual" className="bg-slate-900">
-                multilingual
-              </option>
+              <option value="auto">Any language</option>
+              <option value="eng">English</option>
+              <option value="srp_latn">Serbian, Latin</option>
+              <option value="srp">Serbian, Cyrillic</option>
+              <option value="multilingual">English and Serbian</option>
             </select>
             <button
               type="button"
               disabled={isReadOnly || reanalyzing}
               onClick={() => void handleReanalyze()}
-              className="inline-flex items-center gap-1.5 rounded-r-xl border-l border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="btn"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${reanalyzing ? 'animate-spin' : ''}`} />
-              <span>{reanalyzing ? 'Re-running...' : 'Re-run OCR'}</span>
+              {reanalyzing && <Loader2 className="h-4 w-4 animate-spin" />}
+              {reanalyzing ? 'Reading…' : 'Read again'}
             </button>
           </div>
 
-          {/* Export Dropdown */}
           <div className="relative">
             <button
               type="button"
+              aria-expanded={exportMenuOpen}
               onClick={() => setExportMenuOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-700"
+              className="btn"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span>Export</span>
-              <ChevronDown className="h-3.5 w-3.5" />
+              Export
             </button>
             {exportMenuOpen && (
-              <div className="absolute right-0 z-20 mt-1.5 w-40 rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-xl">
-                {(['json', 'md', 'txt'] as const).map((fmt) => (
+              <div className="absolute right-0 z-20 -mt-0.5 w-44 border-2 border-ink bg-sheet">
+                {(
+                  [
+                    ['txt', 'Plain text'],
+                    ['md', 'Markdown'],
+                    ['json', 'JSON'],
+                  ] as const
+                ).map(([format, label]) => (
                   <button
-                    key={fmt}
+                    key={format}
                     type="button"
-                    onClick={() => void handleExport(fmt)}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                    onClick={() => void handleExport(format)}
+                    className="block w-full px-4 py-2 text-left font-semibold hover:bg-marker"
                   >
-                    <span>
-                      {fmt === 'json'
-                        ? 'JSON Data'
-                        : fmt === 'md'
-                          ? 'Markdown'
-                          : 'Plain Text'}
-                    </span>
-                    <span className="font-mono text-[10px] uppercase text-slate-400">.{fmt}</span>
+                    {label}
                   </button>
                 ))}
               </div>
             )}
           </div>
         </div>
-      </div>
+      </header>
 
-      {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
-          {error}
+      {(error || banner) && (
+        <div className="mx-auto w-full max-w-[1500px] space-y-2 px-4 pb-4 sm:px-8">
+          {error && (
+            <p role="alert" className="notice notice-error">
+              {error}
+            </p>
+          )}
+          {banner && (
+            <p role="status" className="notice">
+              {banner}
+            </p>
+          )}
         </div>
       )}
 
-      {banner && (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
-          {banner}
-        </div>
-      )}
-
-      {/* Split-Screen Document Studio */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left Pane: Interactive SVG Page Canvas */}
-        <div className="min-h-[540px] lg:col-span-7">
+      {/* The scan on a dark light-table, the transcript on ledger paper beside it. */}
+      <div className="grid flex-1 border-t-2 border-ink lg:min-h-0 lg:grid-cols-[1.35fr_1fr] lg:grid-rows-[minmax(0,1fr)]">
+        <div className="min-w-0 lg:min-h-0">
           <InteractivePageCanvas
             page={activePage}
             pageCount={doc.pageCount}
             currentPage={currentPage}
             onPageChange={setCurrentPage}
             accessToken={accessToken}
-            hoveredLineIndex={hoveredLineIndex}
+            hoveredLineIndex={hoveredLineIndex ?? focusedLineIndex}
             onHoverLine={setHoveredLineIndex}
             onSelectLine={(lineIdx) => {
-              setActiveTab('lines');
-              setHoveredLineIndex(lineIdx);
+              flushSync(() => setActiveTab('lines'));
+              const input = document.getElementById(`ocr-line-${lineIdx}`);
+              input?.scrollIntoView({ block: 'center' });
+              input?.focus({ preventScroll: true });
             }}
           />
         </div>
 
-        {/* Right Pane: Classification + OCR Lines / Extracted Fields */}
-        <div className="flex flex-col gap-4 lg:col-span-5">
-          <ClassificationCard
-            predictedType={doc.predictedType}
-            confirmedType={doc.confirmedType}
-            isConfirmed={doc.isConfirmed}
-            confidence={doc.confidence}
-            probabilities={doc.probabilities}
-            explainability={doc.explainability}
-            modelVersion={doc.modelVersion}
-            disabled={isReadOnly}
-            confirming={confirming}
-            activeLearningResult={activeLearningResult}
-            onConfirmType={handleConfirmType}
-          />
-
-          <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/75">
-            <div className="flex border-b border-slate-800 bg-slate-950/50 px-3 pt-2">
+        <div className="flex min-w-0 flex-col bg-sheet lg:min-h-0 lg:border-l-2 lg:border-ink">
+          <div role="tablist" aria-label="Document contents" className="flex border-b-2 border-ink">
+            {tabs.map(({ key, label, detail }) => (
               <button
+                key={key}
                 type="button"
-                onClick={() => setActiveTab('lines')}
-                className={`border-b-2 px-3 py-2 text-xs font-semibold transition ${
-                  activeTab === 'lines'
-                    ? 'border-indigo-500 text-indigo-300'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                role="tab"
+                aria-selected={activeTab === key}
+                onClick={() => setActiveTab(key)}
+                className={`flex-1 border-r-2 border-ink px-3 py-3 text-lg font-bold last:border-r-0 ${
+                  activeTab === key ? '' : 'bg-rule/60 hover:bg-marker'
                 }`}
               >
-                OCR Lines ({activePage?.lines.length ?? 0})
+                {label}
+                <span className="ml-2 font-mono text-xs font-normal">{detail}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('fields')}
-                className={`border-b-2 px-3 py-2 text-xs font-semibold transition ${
-                  activeTab === 'fields'
-                    ? 'border-indigo-500 text-indigo-300'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Extracted Fields ({Object.keys(doc.extractedFields ?? {}).length})
-              </button>
-            </div>
+            ))}
+          </div>
 
-            <div className="max-h-[540px] flex-1 overflow-y-auto p-4">
-              {activeTab === 'lines' ? (
-                <OcrLinesEditor
-                  lines={activePage?.lines ?? []}
-                  editedTexts={editedTexts}
-                  onChangeLine={(lineId, text) =>
-                    setEditedTexts((prev) => ({ ...prev, [lineId]: text }))
-                  }
-                  hoveredLineIndex={hoveredLineIndex}
-                  onHoverLine={setHoveredLineIndex}
-                  disabled={isReadOnly}
-                  lockedByOtherUsername={lockedByOtherUsername}
-                  onSave={() => void handleSaveLines()}
-                  saving={saving}
-                  hasUnsavedChanges={hasUnsavedChanges}
-                />
-              ) : (
-                <ExtractedFieldsPanel extractedFields={doc.extractedFields} />
-              )}
-            </div>
+          <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto">
+            {activeTab === 'lines' && (
+              <OcrLinesEditor
+                lines={activePage?.lines ?? []}
+                editedTexts={editedTexts}
+                onChangeLine={(lineId, text) => setEditedTexts((prev) => ({ ...prev, [lineId]: text }))}
+                hoveredLineIndex={hoveredLineIndex ?? focusedLineIndex}
+                onHoverLine={setHoveredLineIndex}
+                onFocusLine={setFocusedLineIndex}
+                disabled={isReadOnly}
+                lockedByOtherUsername={lockedByOtherUsername}
+                onSave={() => void handleSaveLines()}
+                saving={saving}
+                hasUnsavedChanges={hasUnsavedChanges}
+              />
+            )}
+            {activeTab === 'fields' && <ExtractedFieldsPanel extractedFields={doc.extractedFields} />}
+            {activeTab === 'type' && (
+              <ClassificationCard
+                predictedType={doc.predictedType}
+                confirmedType={doc.confirmedType}
+                isConfirmed={doc.isConfirmed}
+                probabilities={doc.probabilities}
+                explainability={doc.explainability}
+                modelVersion={doc.modelVersion}
+                disabled={isReadOnly}
+                confirming={confirming}
+                activeLearningResult={activeLearningResult}
+                onConfirmType={handleConfirmType}
+              />
+            )}
           </div>
         </div>
       </div>
