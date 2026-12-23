@@ -118,6 +118,7 @@ public abstract class GlyphLedgerDbContext(DbContextOptions options) : DbContext
             entity.Property(e => e.ProbabilitiesJson).IsRequired();
             entity.Property(e => e.ExplainabilityJson).IsRequired();
             entity.Property(e => e.ExtractedFieldsJson).IsRequired();
+            entity.Property(e => e.CodesJson).IsRequired().HasDefaultValue("[]");
             entity.Property(e => e.FieldCorrectionsJson).IsRequired().HasDefaultValue("{}");
 
             entity.HasIndex(e => new { e.FolderId, e.CreatedAtUtc });

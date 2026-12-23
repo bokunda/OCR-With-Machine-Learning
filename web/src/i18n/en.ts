@@ -245,7 +245,7 @@ export const en = {
     readAgain: 'Read again',
     formats: { pdf: 'Searchable PDF', txt: 'Plain text', md: 'Markdown', json: 'JSON' },
     contents: 'Document contents',
-    tabs: { lines: 'Text', fields: 'Fields', type: 'Type' },
+    tabs: { lines: 'Text', fields: 'Fields', type: 'Type', codes: 'Codes' },
     readingDocument: 'Reading the document…',
     textSoon: 'The text will appear here in a moment.',
   },
@@ -269,6 +269,44 @@ export const en = {
     editNamed: (name: string) => `Edit ${name}`,
     /** A name for a field as the reader calls it, or null to make one from its key. */
     names: {} as Record<string, string>,
+  },
+
+  codes: {
+    code: 'Code',
+    kinds: {
+      payment: 'Payment (NBS IPS)',
+      fiscal_receipt: 'Fiscal receipt',
+      link: 'Link',
+      text: 'Text',
+    },
+    where: (format: string, page: number) => `${format}, page ${page}`,
+    fields: {
+      account: 'Account',
+      payee: 'Payee',
+      amount: 'Amount',
+      payer: 'Payer',
+      payment_code: 'Payment code',
+      purpose: 'Purpose',
+      reference: 'Reference',
+      issued_at: 'Issued',
+      receipt_number: 'Receipt number',
+      counter: 'Counter',
+      receipt_type: 'Kind of receipt',
+      transaction: 'Transaction',
+    } as Record<string, string>,
+    values: {
+      normal: 'Sales receipt',
+      proforma: 'Pro forma',
+      copy: 'Copy',
+      training: 'Training',
+      advance: 'Advance',
+      sale: 'Sale',
+      refund: 'Refund',
+    } as Record<string, string>,
+    problem: 'The check digits do not add up.',
+    verify: 'Check at the Tax Administration',
+    openLink: (host: string) => `Open ${host}`,
+    content: 'What the code says',
   },
 
   classification: {

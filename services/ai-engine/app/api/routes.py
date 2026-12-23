@@ -18,6 +18,7 @@ from app.schemas import (
     PageAnalysis,
     TextPage,
 )
+from app.vision.codes import read_codes
 from app.vision.face_detector import FaceDetector
 
 router = APIRouter()
@@ -57,6 +58,7 @@ def _analyze_document_sync(
                 rendered_png_base64=rendered_png,
                 lines=lines,
                 faces=faces,
+                codes=read_codes(page_bgr),
             )
         )
 

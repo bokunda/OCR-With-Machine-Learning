@@ -82,6 +82,18 @@ class TextPage(BaseModel):
     lines: list[TextLine]
 
 
+class CodeDto(BaseModel):
+    """A QR code or barcode. What the fields mean depends on the kind."""
+
+    format: str
+    text: str
+    kind: Literal["payment", "fiscal_receipt", "link", "text"]
+    fields: dict[str, str] = Field(default_factory=dict)
+    problems: list[str] = Field(default_factory=list)
+    """Names of the fields whose check digits do not add up."""
+    bbox: BoundingBox
+
+
 class PageAnalysis(BaseModel):
     page_number: int
     width: int
@@ -89,6 +101,7 @@ class PageAnalysis(BaseModel):
     rendered_png_base64: str | None = None
     lines: list[OcrLineDto]
     faces: list[BoundingBox]
+    codes: list[CodeDto] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):

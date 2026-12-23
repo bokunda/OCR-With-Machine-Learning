@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InteractivePageCanvas } from '../InteractivePageCanvas';
 import { OcrLinesEditor } from '../OcrLinesEditor';
 import { ExtractedFieldsPanel } from '../ExtractedFieldsPanel';
+import { CodesPanel } from '../CodesPanel';
 import { ClassificationCard } from '../ClassificationCard';
 import type { DocumentPageDto, OcrLineItemDto } from '../../../types/api';
 
@@ -156,6 +157,32 @@ describe('Document Studio interactive components', () => {
 
     const saveButton = screen.getByRole('button', { name: /save changes/i });
     expect(saveButton).toBeDisabled();
+  });
+
+  it('explains codes and links only to web addresses', () => {
+    const box = { x1: 0, y1: 0, x2: 0.1, y2: 0.1 };
+    const code = { pageNumber: 1, format: 'QR Code', fields: {}, problems: [], box };
+    render(
+      <CodesPanel
+        codes={[
+          {
+            ...code,
+            kind: 'payment',
+            text: 'K:PR',
+            fields: { account: '160-123456-54', amount: '1234.50', currency: 'RSD' },
+            problems: ['account'],
+          },
+          { ...code, kind: 'fiscal_receipt', text: 'https://suf.purs.gov.rs/v/?vl=abc' },
+          { ...code, kind: 'link', text: 'javascript:alert(1)' },
+        ]}
+      />,
+    );
+    expect(screen.getByText('160-123456-54')).toHaveTextContent('The check digits do not add up.');
+    expect(screen.getByText(/RSD$/)).toHaveTextContent('1,234.50 RSD');
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://suf.purs.gov.rs/v/?vl=abc');
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('renders ClassificationCard probabilities, explainability signals/tokens, and fires onConfirmType', async () => {

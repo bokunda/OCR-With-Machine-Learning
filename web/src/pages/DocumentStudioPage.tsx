@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client';
 import { categoryLabel } from '../components/common/CategoryBadge';
 import { ClassificationCard } from '../components/studio/ClassificationCard';
+import { CodesPanel } from '../components/studio/CodesPanel';
 import { ExtractedFieldsPanel } from '../components/studio/ExtractedFieldsPanel';
 import { InteractivePageCanvas } from '../components/studio/InteractivePageCanvas';
 import { OcrLinesEditor } from '../components/studio/OcrLinesEditor';
@@ -37,7 +38,7 @@ export function DocumentStudioPage() {
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
   const [focusedLineIndex, setFocusedLineIndex] = useState<number | null>(null);
   const [editedTexts, setEditedTexts] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type'>('lines');
+  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type' | 'codes'>('lines');
 
   const [saving, setSaving] = useState(false);
   const [locking, setLocking] = useState(false);
@@ -375,11 +376,14 @@ export function DocumentStudioPage() {
 
   const otherViewers = viewers.filter((v) => v.userId !== user?.id);
   const connectionProblem = connectionStatus !== 'connected';
-  const tabs = [
+  const tabs: { key: typeof activeTab; label: string; detail: string }[] = [
     { key: 'lines', label: t.studio.tabs.lines, detail: String(activePage?.lines.length ?? 0) },
     { key: 'fields', label: t.studio.tabs.fields, detail: String(Object.keys(doc.extractedFields ?? {}).length) },
     { key: 'type', label: t.studio.tabs.type, detail: categoryLabel(t, doc.confirmedType ?? doc.predictedType) },
-  ] as const;
+    ...(doc.codes.length > 0
+      ? [{ key: 'codes' as const, label: t.studio.tabs.codes, detail: String(doc.codes.length) }]
+      : []),
+  ];
 
   return (
     <div className="flex flex-1 flex-col lg:min-h-0">
@@ -517,6 +521,8 @@ export function DocumentStudioPage() {
             accessToken={accessToken}
             hoveredLineIndex={hoveredLineIndex ?? focusedLineIndex}
             onHoverLine={setHoveredLineIndex}
+            codes={doc.codes.filter((code) => code.pageNumber === activePage?.pageNumber)}
+            onSelectCode={() => setActiveTab('codes')}
             emptyMessage={beingRead ? t.studio.readingDocument : undefined}
             onSelectLine={(lineIdx) => {
               flushSync(() => setActiveTab('lines'));
@@ -573,6 +579,7 @@ export function DocumentStudioPage() {
                 onSaveField={handleSaveField}
               />
             )}
+            {activeTab === 'codes' && <CodesPanel codes={doc.codes} />}
             {activeTab === 'type' && (
               <ClassificationCard
                 predictedType={doc.predictedType}

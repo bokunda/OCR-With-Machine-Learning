@@ -10,13 +10,22 @@ public record AiOcrLineResult(
     double Confidence,
     BoundingBoxDto Bbox);
 
+public record AiCodeResult(
+    string Format,
+    string Text,
+    string Kind,
+    Dictionary<string, string> Fields,
+    IReadOnlyList<string> Problems,
+    BoundingBoxDto Bbox);
+
 public record AiPageResult(
     int PageNumber,
     int Width,
     int Height,
     string? RenderedPngBase64,
     IReadOnlyList<AiOcrLineResult> Lines,
-    IReadOnlyList<BoundingBoxDto> Faces);
+    IReadOnlyList<BoundingBoxDto> Faces,
+    IReadOnlyList<AiCodeResult>? Codes = null);
 
 public record AiClassificationResult(
     DocumentCategory PredictedCategory,

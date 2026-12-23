@@ -29,6 +29,9 @@ public class Document
     public string ExplainabilityJson { get; set; } = "{}";
     public string ExtractedFieldsJson { get; set; } = "{}";
 
+    /// <summary>QR codes and barcodes found on the pages.</summary>
+    public string CodesJson { get; set; } = "[]";
+
     /// <summary>Field values a person typed over the extracted ones. Kept apart because extraction reruns on every edit.</summary>
     public string FieldCorrectionsJson { get; set; } = "{}";
 

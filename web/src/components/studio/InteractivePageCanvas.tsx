@@ -2,7 +2,7 @@ import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Minus, Plus, RotateCw } from 'lucide-react';
 import { buildProtectedImageUrl } from '../../api/client';
 import { confidenceColor, REVIEW_THRESHOLD } from '../common/CategoryBadge';
-import type { DocumentPageDto, OcrLineItemDto } from '../../types/api';
+import type { DocumentCodeDto, DocumentPageDto, OcrLineItemDto } from '../../types/api';
 import { useT } from '../../i18n';
 
 interface InteractivePageCanvasProps {
@@ -14,6 +14,9 @@ interface InteractivePageCanvasProps {
   hoveredLineIndex: number | null;
   onHoverLine: (lineIndex: number | null) => void;
   onSelectLine?: (lineIndex: number) => void;
+  /** The codes on this page. */
+  codes?: DocumentCodeDto[];
+  onSelectCode?: () => void;
   emptyMessage?: string;
 }
 
@@ -31,6 +34,8 @@ export function InteractivePageCanvas({
   hoveredLineIndex,
   onHoverLine,
   onSelectLine,
+  codes = [],
+  onSelectCode,
   emptyMessage,
 }: InteractivePageCanvasProps) {
   const t = useT();
@@ -180,6 +185,23 @@ export function InteractivePageCanvas({
                     );
                   })}
 
+                  {codes.map(({ box }, idx) => (
+                    <rect
+                      key={`code-${idx}`}
+                      data-testid={`code-box-${idx}`}
+                      x={box.x1 * 1000}
+                      y={box.y1 * 1000}
+                      width={Math.max(4, (box.x2 - box.x1) * 1000)}
+                      height={Math.max(4, (box.y2 - box.y1) * 1000)}
+                      fill="transparent"
+                      stroke="var(--color-ink)"
+                      strokeWidth={2.5}
+                      vectorEffect="non-scaling-stroke"
+                      className="cursor-pointer"
+                      onClick={onSelectCode}
+                    />
+                  ))}
+
                   {page.lines.map((line) => {
                     const isHighlighted = hoveredLineIndex === line.lineIndex;
                     const strokeColor = getBoxStrokeColor(line, isHighlighted);
@@ -213,16 +235,19 @@ export function InteractivePageCanvas({
                 </svg>
 
                 {/* HTML rather than SVG text, which the stretched viewBox would distort. */}
-                {page.faceBoxes.map((face, idx) => (
+                {[
+                  ...page.faceBoxes.map((box) => ({ box, label: t.canvas.face })),
+                  ...codes.map(({ box }) => ({ box, label: t.codes.code })),
+                ].map(({ box, label }, idx) => (
                   <div
-                    key={`face-badge-${idx}`}
+                    key={`badge-${idx}`}
                     style={{
-                      left: `${face.x1 * 100}%`,
-                      top: `${Math.max(0, face.y1 * 100)}%`,
+                      left: `${box.x1 * 100}%`,
+                      top: `${Math.max(0, box.y1 * 100)}%`,
                     }}
                     className="pointer-events-none absolute -translate-y-full bg-ink px-1.5 text-xs font-semibold text-sheet"
                   >
-                    {t.canvas.face}
+                    {label}
                   </div>
                 ))}
               </>

@@ -30,6 +30,19 @@ public record DocumentPageDto(
     IReadOnlyList<BoundingBoxDto> FaceBoxes,
     IReadOnlyList<OcrLineItemDto> Lines);
 
+/// <summary>
+/// A QR code or barcode. The kind says what the fields mean: "payment" (NBS IPS), "fiscal_receipt", "link" or "text".
+/// Problems names the fields whose check digits do not add up.
+/// </summary>
+public record DocumentCodeDto(
+    int PageNumber,
+    string Format,
+    string Text,
+    string Kind,
+    Dictionary<string, string> Fields,
+    IReadOnlyList<string> Problems,
+    BoundingBoxDto Box);
+
 public record DocumentSummaryDto(
     Guid Id,
     Guid FolderId,
@@ -77,7 +90,8 @@ public record DocumentDetailDto(
     string UploadedByUsername,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    IReadOnlyList<DocumentPageDto> Pages);
+    IReadOnlyList<DocumentPageDto> Pages,
+    IReadOnlyList<DocumentCodeDto> Codes);
 
 /// <summary>Where the uploaded file already is.</summary>
 public record DuplicateDocumentDto(Guid DocumentId, string FileName, Guid FolderId, string FolderName);

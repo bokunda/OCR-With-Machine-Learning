@@ -46,6 +46,21 @@ public static class DocumentExporter
             }
         }
 
+        if (detail.Codes.Count > 0)
+        {
+            sb.AppendLine("## Codes");
+            foreach (var code in detail.Codes)
+            {
+                sb.AppendLine($"- **{code.Format}, page {code.PageNumber}:** {code.Text.ReplaceLineEndings(" ")}");
+                foreach (var (name, value) in code.Fields)
+                {
+                    sb.AppendLine($"  - {HumanizeFieldName(name)}: {value}");
+                }
+            }
+
+            sb.AppendLine();
+        }
+
         sb.AppendLine("## OCR Text");
         foreach (var page in detail.Pages.OrderBy(p => p.PageNumber))
         {

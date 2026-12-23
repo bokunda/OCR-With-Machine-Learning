@@ -30,6 +30,10 @@ public static class DocumentPipelineMapper
         doc.ErrorMessage = null;
         doc.HasFace = aiResult.HasFace;
         doc.FaceCount = aiResult.FaceCount;
+        doc.CodesJson = JsonSerializer.Serialize(
+            aiResult.Pages.OrderBy(p => p.PageNumber).SelectMany(p => (p.Codes ?? []).Select(c =>
+                new DocumentCodeDto(p.PageNumber, c.Format, c.Text, c.Kind, c.Fields, c.Problems, c.Bbox))),
+            DbJsonOptions);
         ApplyClassificationCore(doc, aiResult.Classification, aiResult.ExtractedFields);
 
         var pages = new List<DocumentPage>(aiResult.Pages.Count);
@@ -204,7 +208,8 @@ public static class DocumentPipelineMapper
             UploadedByUsername: doc.UploadedByUser?.Username ?? string.Empty,
             CreatedAtUtc: doc.CreatedAtUtc,
             UpdatedAtUtc: doc.UpdatedAtUtc,
-            Pages: pageDtos);
+            Pages: pageDtos,
+            Codes: DeserializeOrDefault(doc.CodesJson, static () => new List<DocumentCodeDto>()));
     }
 
     public static Dictionary<string, string> ReadFieldCorrections(Document doc) =>

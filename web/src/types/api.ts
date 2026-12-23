@@ -95,6 +95,19 @@ export interface DocumentPageDto {
   lines: OcrLineItemDto[];
 }
 
+export type CodeKind = 'payment' | 'fiscal_receipt' | 'link' | 'text';
+
+export interface DocumentCodeDto {
+  pageNumber: number;
+  format: string;
+  text: string;
+  kind: CodeKind;
+  fields: Record<string, string>;
+  /** Names of the fields whose check digits do not add up. */
+  problems: string[];
+  box: BoundingBoxDto;
+}
+
 export interface DocumentSummaryDto {
   id: string;
   folderId: string;
@@ -145,6 +158,7 @@ export interface DocumentDetailDto {
   createdAtUtc: string;
   updatedAtUtc: string;
   pages: DocumentPageDto[];
+  codes: DocumentCodeDto[];
 }
 
 export interface UpdateLineItemDto {

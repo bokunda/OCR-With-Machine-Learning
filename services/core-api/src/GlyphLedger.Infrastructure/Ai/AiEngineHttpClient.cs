@@ -56,7 +56,9 @@ public sealed class AiEngineHttpClient(
                     Text: l.Text,
                     Confidence: l.Confidence,
                     Bbox: ToBoundingBox(l.Bbox))).ToList(),
-                Faces: p.Faces.Select(ToBoundingBox).ToList())).ToList(),
+                Faces: p.Faces.Select(ToBoundingBox).ToList(),
+                Codes: p.Codes?.Select(c => new AiCodeResult(
+                    c.Format, c.Text, c.Kind, c.Fields, c.Problems, ToBoundingBox(c.Bbox))).ToList())).ToList(),
             FullText: payload.FullText,
             HasFace: payload.HasFace,
             FaceCount: payload.FaceCount,
@@ -291,7 +293,16 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("height")] int Height,
         [property: JsonPropertyName("rendered_png_base64")] string? RenderedPngBase64,
         [property: JsonPropertyName("lines")] List<WireOcrLine> Lines,
-        [property: JsonPropertyName("faces")] List<WireBoundingBox> Faces);
+        [property: JsonPropertyName("faces")] List<WireBoundingBox> Faces,
+        [property: JsonPropertyName("codes")] List<WireCode>? Codes);
+
+    private sealed record WireCode(
+        [property: JsonPropertyName("format")] string Format,
+        [property: JsonPropertyName("text")] string Text,
+        [property: JsonPropertyName("kind")] string Kind,
+        [property: JsonPropertyName("fields")] Dictionary<string, string> Fields,
+        [property: JsonPropertyName("problems")] List<string> Problems,
+        [property: JsonPropertyName("bbox")] WireBoundingBox Bbox);
 
     private sealed record WireAnalyzeResponse(
         [property: JsonPropertyName("page_count")] int PageCount,
