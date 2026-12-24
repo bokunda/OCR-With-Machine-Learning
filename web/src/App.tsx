@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { useLanguage } from './i18n';
+import { AccountPage } from './pages/AccountPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { DocumentStudioPage } from './pages/DocumentStudioPage';
@@ -26,16 +28,36 @@ function PublicOnlyRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Tells browsers and screen readers the language of the page. */
+function DocumentLanguage() {
+  const { pathname } = useLocation();
+  const chosen = useLanguage();
+  const language = pathname === '/' ? 'en' : /^\/sr\/?$/.test(pathname) ? 'sr' : chosen;
+  useEffect(() => {
+    document.documentElement.lang = language === 'sr' ? 'sr-Latn' : 'en';
+  }, [language]);
+  return null;
+}
+
 export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <DocumentLanguage />
         <Routes>
           <Route
             path="/"
             element={
               <PublicOnlyRoute>
-                <LandingPage />
+                <LandingPage language="en" />
+              </PublicOnlyRoute>
+            }
+          />
+          <Route
+            path="/sr"
+            element={
+              <PublicOnlyRoute>
+                <LandingPage language="sr" />
               </PublicOnlyRoute>
             }
           />
@@ -58,6 +80,7 @@ export function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
             <Route path="/documents/:id" element={<DocumentStudioPage />} />
+            <Route path="/account" element={<AccountPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/review" replace />} />

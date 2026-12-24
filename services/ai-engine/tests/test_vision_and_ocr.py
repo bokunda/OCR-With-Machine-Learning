@@ -156,15 +156,15 @@ def test_ocr_engine_tesseract_multilingual_branch(monkeypatch: pytest.MonkeyPatc
         captured["lang"] = lang
         captured["shape"] = img.shape
         return {
-            "block_num": [1, 1, 1, 1, 1],
-            "par_num": [1, 1, 1, 1, 1],
-            "line_num": [1, 1, 2, 2, 2],
-            "left": [100, 210, 100, 200, 300],
-            "top": [50, 52, 150, 150, 152],
-            "width": [90, 80, 70, 50, 40],
-            "height": [30, 28, 30, 30, 28],
-            "conf": ["95", "85", "-1", "90", "80"],
-            "text": ["LIČNA", "KARTA", "", "Ime:", "Marko"],
+            "block_num": [1, 1, 1, 1, 1, 1],
+            "par_num": [1, 1, 1, 1, 1, 1],
+            "line_num": [1, 1, 2, 2, 2, 2],
+            "left": [100, 210, 100, 200, 262, 600],
+            "top": [50, 52, 150, 150, 152, 152],
+            "width": [90, 80, 70, 50, 40, 80],
+            "height": [30, 28, 30, 30, 28, 28],
+            "conf": ["95", "85", "-1", "90", "80", "70"],
+            "text": ["LIČNA", "KARTA", "", "Ime:", "Marko", "Pol"],
         }
 
     import pytesseract
@@ -178,7 +178,8 @@ def test_ocr_engine_tesseract_multilingual_branch(monkeypatch: pytest.MonkeyPatc
     lines, backend = engine.extract_lines(sample_img, language_hint="srp")
     assert backend == "tesseract"
     assert captured["lang"] == "srp+srp_latn+eng"
-    assert len(lines) == 2
+    # "Pol" stands far to the right, in another column, so it is a line of its own.
+    assert [line.text for line in lines] == ["LIČNA KARTA", "Ime: Marko", "Pol"]
 
     assert lines[0].line_index == 0
     assert lines[0].text == "LIČNA KARTA"

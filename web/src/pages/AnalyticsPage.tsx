@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { apiClient, ApiError } from '../api/client';
+import { apiClient } from '../api/client';
 import { categoryLabel } from '../components/common/CategoryBadge';
 import type { ModelMetricsDto, ReadingAccuracyDto } from '../types/api';
+import { currentMessages, errorText, percent, useT, type Messages } from '../i18n';
 
-function formatTimestamp(iso: string): string {
+function formatTimestamp(t: Messages, iso: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
-  return dt.toLocaleString();
+  return dt.toLocaleString(t.locale);
 }
 
-const percent = (value: number, digits = 1) => `${(value * 100).toFixed(digits)}%`;
-
 export function AnalyticsPage() {
+  const t = useT();
   const [metrics, setMetrics] = useState<ModelMetricsDto | null>(null);
   const [reading, setReading] = useState<ReadingAccuracyDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -28,11 +28,7 @@ export function AnalyticsPage() {
       const data = await apiClient.getMlMetrics();
       setMetrics(data);
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Failed to load ML metrics from the AI engine.',
-      );
+      setError(errorText(err, (m) => m.model.loadFailed));
     } finally {
       setLoading(false);
     }
@@ -55,9 +51,9 @@ export function AnalyticsPage() {
     try {
       const updated = await apiClient.retrainMlModel();
       setMetrics(updated);
-      setBanner(`The model was retrained. Now using ${updated.modelVersion}.`);
+      setBanner(currentMessages().model.retrained(updated.modelVersion));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to trigger model retrain.');
+      setError(errorText(err, (t) => t.model.retrainFailed));
     } finally {
       setRetraining(false);
     }
@@ -67,12 +63,12 @@ export function AnalyticsPage() {
     return (
       <p className="flex flex-1 items-center justify-center gap-2 text-lg text-soft">
         <Loader2 className="h-5 w-5 animate-spin" />
-        Loading the model record…
+        {t.model.loading}
       </p>
     );
   }
 
-  const labels = metrics?.labels?.length ? metrics.labels : ['IdCard', 'Document', 'Form'];
+  const labels = metrics?.labels?.length ? metrics.labels : ['IdCard', 'Document', 'Form', 'Invoice'];
   const matrix = labels.map((_, row) => labels.map((_, col) => metrics?.confusionMatrix?.[row]?.[col] ?? 0));
   const correct = matrix.reduce((sum, row, idx) => sum + row[idx], 0);
   const tested = matrix.flat().reduce((sum, count) => sum + count, 0);
@@ -94,14 +90,12 @@ export function AnalyticsPage() {
         <>
           <header className="grid items-end gap-x-12 gap-y-6 lg:grid-cols-[auto_1fr]">
             <p className="heading text-[clamp(7rem,21vw,19rem)] tracking-tight">
-              {percent(metrics.accuracy)}
+              {percent(t, metrics.accuracy)}
             </p>
             <div className="pb-6">
-              <h1 className="heading max-w-[14ch] text-5xl">of documents get the right type</h1>
+              <h1 className="heading max-w-[14ch] text-5xl">{t.model.title}</h1>
               <p className="mt-4 max-w-[52ch] text-lg text-soft">
-                Model {metrics.modelVersion} sorted {correct} of {tested} documents correctly in 5-fold
-                cross-validation, always judged on documents left out of training. How well the text
-                itself was read is a separate question, answered below.
+                {t.model.summary(metrics.modelVersion, correct, tested)}
               </p>
               <button
                 type="button"
@@ -110,25 +104,25 @@ export function AnalyticsPage() {
                 className="btn btn-solid mt-6 text-lg"
               >
                 {retraining && <Loader2 className="h-4 w-4 animate-spin" />}
-                {retraining ? 'Retraining…' : 'Retrain the model'}
+                {retraining ? t.model.retraining : t.model.retrain}
               </button>
             </div>
           </header>
 
           <div className="mt-8 grid border-2 border-ink bg-sheet lg:grid-cols-[1.2fr_1fr]">
             <section className="p-4 sm:p-8 lg:border-r-2 lg:border-ink">
-              <h2 className="heading text-4xl">Where it goes wrong</h2>
-              <p className="mt-1 text-soft">Each row is a real type. Red cells are mistakes.</p>
+              <h2 className="heading text-4xl">{t.model.mistakes}</h2>
+              <p className="mt-1 text-soft">{t.model.mistakesHint}</p>
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full table-fixed border-collapse">
                   <thead>
                     <tr className="text-left text-sm text-soft">
                       <th scope="col" className="w-24 pb-2 font-semibold sm:w-28">
-                        Really is
+                        {t.model.reallyIs}
                       </th>
                       {labels.map((label) => (
                         <th key={label} scope="col" className="pb-2 pl-2 font-semibold sm:pl-3">
-                          Read as {categoryLabel(label)}
+                          {t.model.readAs(categoryLabel(t, label))}
                         </th>
                       ))}
                     </tr>
@@ -137,7 +131,7 @@ export function AnalyticsPage() {
                     {matrix.map((row, rowIdx) => (
                       <tr key={labels[rowIdx]}>
                         <th scope="row" className="pr-3 text-left text-lg font-bold">
-                          {categoryLabel(labels[rowIdx])}
+                          {categoryLabel(t, labels[rowIdx])}
                         </th>
                         {row.map((count, colIdx) => (
                           <td
@@ -161,28 +155,28 @@ export function AnalyticsPage() {
             </section>
 
             <section className="border-t-2 border-ink p-4 sm:p-8 lg:border-t-0">
-              <h2 className="heading text-4xl">By type</h2>
+              <h2 className="heading text-4xl">{t.model.byType}</h2>
               <p className="mt-1 text-soft">
-                Precision: how often the answer is right. Recall: how many of that type it finds.
+                {t.model.byTypeHint}
               </p>
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full text-right whitespace-nowrap">
                   <thead>
                     <tr className="border-b-2 border-ink text-sm text-soft">
                       <th scope="col" className="py-2 text-left font-semibold">
-                        Type
+                        {t.model.type}
                       </th>
                       <th scope="col" className="pl-3 font-semibold">
-                        Precision
+                        {t.model.precision}
                       </th>
                       <th scope="col" className="pl-3 font-semibold">
-                        Recall
+                        {t.model.recall}
                       </th>
                       <th scope="col" className="pl-3 font-semibold">
                         F1
                       </th>
                       <th scope="col" className="pl-3 font-semibold">
-                        Samples
+                        {t.model.samples}
                       </th>
                     </tr>
                   </thead>
@@ -192,23 +186,23 @@ export function AnalyticsPage() {
                       return (
                         <tr key={label} className="border-b border-rule">
                           <th scope="row" className="py-3.5 text-left font-sans text-lg font-bold">
-                            {categoryLabel(label)}
+                            {categoryLabel(t, label)}
                           </th>
-                          <td>{stat ? percent(stat.precision) : '–'}</td>
-                          <td>{stat ? percent(stat.recall) : '–'}</td>
-                          <td>{stat ? percent(stat.f1) : '–'}</td>
+                          <td>{stat ? percent(t, stat.precision) : '–'}</td>
+                          <td>{stat ? percent(t, stat.recall) : '–'}</td>
+                          <td>{stat ? percent(t, stat.f1) : '–'}</td>
                           <td>{metrics.classCounts?.[label] ?? stat?.support ?? 0}</td>
                         </tr>
                       );
                     })}
                     <tr>
                       <th scope="row" className="py-3.5 text-left font-sans text-lg font-bold">
-                        All
+                        {t.model.all}
                       </th>
                       <td />
                       <td />
                       <td>
-                        <span className="double-rule pb-1 font-bold">{percent(metrics.macroF1)}</span>
+                        <span className="double-rule pb-1 font-bold">{percent(t, metrics.macroF1)}</span>
                       </td>
                       <td>
                         <span className="double-rule pb-1 font-bold">{metrics.totalSamples}</span>
@@ -218,8 +212,7 @@ export function AnalyticsPage() {
                 </table>
               </div>
               <p className="mt-4 text-soft">
-                {metrics.seedSamples} samples came with the project and {metrics.activeLearningSamples} were
-                confirmed by reviewers.
+                {t.model.origin(metrics.seedSamples, metrics.activeLearningSamples)}
               </p>
             </section>
           </div>
@@ -227,9 +220,9 @@ export function AnalyticsPage() {
           {reading && <ReadingAccuracy reading={reading} />}
 
           <section className="mt-12">
-            <h2 className="heading text-4xl">Model versions</h2>
+            <h2 className="heading text-4xl">{t.model.versions}</h2>
             {metrics.history.length === 0 ? (
-              <p className="mt-2 text-soft">No earlier versions yet.</p>
+              <p className="mt-2 text-soft">{t.model.noVersions}</p>
             ) : (
               <ol className="mt-4 border-t-2 border-ink">
                 {metrics.history.map((item) => (
@@ -242,13 +235,13 @@ export function AnalyticsPage() {
                         {item.modelVersion}
                       </span>
                       {item.modelVersion === metrics.modelVersion && (
-                        <span className="ml-2 text-sm font-normal text-soft">in use</span>
+                        <span className="ml-2 text-sm font-normal text-soft">{t.model.inUse}</span>
                       )}
                     </span>
-                    <span>{item.totalSamples} samples</span>
-                    <span>{percent(item.accuracy)} accuracy</span>
-                    <span>{percent(item.macroF1)} macro F1</span>
-                    <time className="text-soft sm:ml-auto">{formatTimestamp(item.trainedAtUtc)}</time>
+                    <span>{t.model.sampleCount(item.totalSamples)}</span>
+                    <span>{t.model.accuracy(percent(t, item.accuracy))}</span>
+                    <span>{t.model.macroF1(percent(t, item.macroF1))}</span>
+                    <time className="text-soft sm:ml-auto">{formatTimestamp(t, item.trainedAtUtc)}</time>
                   </li>
                 ))}
               </ol>
@@ -261,24 +254,25 @@ export function AnalyticsPage() {
 }
 
 function ReadingAccuracy({ reading }: { reading: ReadingAccuracyDto }) {
+  const t = useT();
   const { checkedLines, correctedLines, characterAccuracy, waitingLines } = reading;
   return (
     <section className="mt-12 grid items-end gap-x-12 gap-y-4 border-t-2 border-ink pt-8 lg:grid-cols-[auto_1fr]">
       {characterAccuracy !== null && (
-        <p className="heading text-[clamp(5rem,13vw,11rem)] tracking-tight">{percent(characterAccuracy)}</p>
+        <p className="heading text-[clamp(5rem,13vw,11rem)] tracking-tight">{percent(t, characterAccuracy)}</p>
       )}
       <div className="pb-3">
         <h2 className="heading text-4xl">
-          {characterAccuracy === null ? 'Reading accuracy is not measured yet' : 'of characters were read right'}
+          {characterAccuracy === null ? t.model.notMeasured : t.model.charactersRight}
         </h2>
         <p className="mt-3 max-w-[60ch] text-lg text-soft">
           {characterAccuracy === null
-            ? 'It is measured by comparing what was read with what people confirm or correct. Check a few lines to get the first number.'
-            : `Measured on the ${checkedLines} ${checkedLines === 1 ? 'line' : 'lines'} people have checked in your documents, of which ${correctedLines} needed a correction. Those are mostly the lines the reader was unsure about, so this is a strict measure.`}
+            ? t.model.notMeasuredHint
+            : t.model.measuredOn(checkedLines, correctedLines)}
         </p>
         {waitingLines > 0 && (
           <Link to="/review" className="btn mt-4">
-            Check {waitingLines} more {waitingLines === 1 ? 'line' : 'lines'}
+            {t.model.checkMore(waitingLines)}
           </Link>
         )}
       </div>

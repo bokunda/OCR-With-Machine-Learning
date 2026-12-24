@@ -6,6 +6,7 @@ import type {
   DocumentCategory,
   ExplainabilityDto,
 } from '../../types/api';
+import { percent, useT } from '../../i18n';
 
 interface ClassificationCardProps {
   predictedType: DocumentCategory;
@@ -20,19 +21,14 @@ interface ClassificationCardProps {
   onConfirmType: (confirmedType: ConfirmedDocumentCategory) => void | Promise<void>;
 }
 
-const TARGET_CLASSES: ConfirmedDocumentCategory[] = ['IdCard', 'Document', 'Form'];
+const TARGET_CLASSES: ConfirmedDocumentCategory[] = ['IdCard', 'Document', 'Form', 'Invoice'];
 
 function resolveDefaultChoice(
   confirmedType: DocumentCategory | null,
   predictedType: DocumentCategory,
 ): ConfirmedDocumentCategory {
-  if (confirmedType === 'IdCard' || confirmedType === 'Document' || confirmedType === 'Form') {
-    return confirmedType;
-  }
-  if (predictedType === 'IdCard' || predictedType === 'Document' || predictedType === 'Form') {
-    return predictedType;
-  }
-  return 'Document';
+  const known = [confirmedType, predictedType].find((type) => type !== null && type !== 'Unknown');
+  return (known as ConfirmedDocumentCategory | undefined) ?? 'Document';
 }
 
 export function ClassificationCard({
@@ -47,6 +43,7 @@ export function ClassificationCard({
   activeLearningResult,
   onConfirmType,
 }: ClassificationCardProps) {
+  const t = useT();
   const [selectedType, setSelectedType] = useState<ConfirmedDocumentCategory>(() =>
     resolveDefaultChoice(confirmedType, predictedType),
   );
@@ -58,10 +55,10 @@ export function ClassificationCard({
   return (
     <div className="px-4 py-6 sm:px-6">
       <p className="text-soft">
-        {isConfirmed ? 'Confirmed by a reviewer as' : `Model ${modelVersion} reads this as`}
+        {isConfirmed ? t.classification.confirmedAs : t.classification.modelReads(modelVersion)}
       </p>
       <p className="heading mt-1 text-6xl">
-        {categoryLabel(isConfirmed && confirmedType ? confirmedType : predictedType)}
+        {categoryLabel(t, isConfirmed && confirmedType ? confirmedType : predictedType)}
       </p>
 
       <dl className="mt-6 border-t border-rule">
@@ -74,8 +71,8 @@ export function ClassificationCard({
                 className="absolute inset-y-0 left-0 bg-rule/70"
                 style={{ width: `${pct}%` }}
               />
-              <dt className="relative font-semibold">{categoryLabel(type)}</dt>
-              <dd className="relative font-mono text-sm tabular-nums">{pct.toFixed(1)}%</dd>
+              <dt className="relative font-semibold">{categoryLabel(t, type)}</dt>
+              <dd className="relative font-mono text-sm tabular-nums">{percent(t, pct / 100)}</dd>
             </div>
           );
         })}
@@ -83,11 +80,11 @@ export function ClassificationCard({
 
       {(explainability?.topTokens?.length > 0 || explainability?.signals?.length > 0) && (
         <div className="mt-6">
-          <h3 className="font-bold">What tipped it</h3>
+          <h3 className="font-bold">{t.classification.whatTipped}</h3>
           <ul className="mt-2 flex flex-wrap gap-2 font-mono text-sm">
             {explainability.signals?.map((signal) => (
               <li key={signal} className="border-2 border-ink px-2 py-0.5">
-                {signal}
+                {t.classification.signals[signal] ?? signal}
               </li>
             ))}
             {explainability.topTokens?.map((token) => (
@@ -101,12 +98,12 @@ export function ClassificationCard({
 
       <div className="mt-8 border-t-2 border-ink pt-5">
         <p className="max-w-[48ch] text-soft">
-          Confirming the type adds this document to the training samples, so the next model learns from it.
+          {t.classification.learns}
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-5">
           <div>
             <label htmlFor="confirmed-document-type" className="block text-sm font-semibold text-soft">
-              Correct type
+              {t.classification.correctType}
             </label>
             <select
               id="confirmed-document-type"
@@ -117,7 +114,7 @@ export function ClassificationCard({
             >
               {TARGET_CLASSES.map((type) => (
                 <option key={type} value={type}>
-                  {categoryLabel(type)}
+                  {categoryLabel(t, type)}
                 </option>
               ))}
             </select>
@@ -128,18 +125,18 @@ export function ClassificationCard({
             onClick={() => void onConfirmType(selectedType)}
             className="btn btn-solid"
           >
-            {confirming ? 'Confirming…' : 'Confirm type'}
+            {confirming ? t.classification.confirming : t.classification.confirm}
           </button>
         </div>
 
         {activeLearningResult && (
           <p role="status" className="notice mt-4 bg-marker/50">
             {activeLearningResult.deduplicated
-              ? 'Type confirmed. This text was already among the training samples.'
+              ? t.classification.alreadyKnown
               : activeLearningResult.retrained
-                ? `Type confirmed and the model retrained. Now using ${activeLearningResult.modelVersion}.`
-                : 'Type confirmed and added to the training samples.'}{' '}
-            Confirmed samples so far: {activeLearningResult.totalActiveSamples}.
+                ? t.classification.retrained(activeLearningResult.modelVersion)
+                : t.classification.added}{' '}
+            {t.classification.total(activeLearningResult.totalActiveSamples)}
           </p>
         )}
       </div>

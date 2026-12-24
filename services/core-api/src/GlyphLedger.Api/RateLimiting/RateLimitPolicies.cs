@@ -1,3 +1,4 @@
+using GlyphLedger.Application.DTOs;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -14,8 +15,10 @@ public static class RateLimitPolicies
     public const string Login = "Login";
     public const string Register = "Register";
     public const string Upload = "Upload";
+    public const string Capture = "Capture";
     public const string Retrain = "Retrain";
     public const string Sharing = "Sharing";
+    public const string Integrations = "Integrations";
 
     public static IServiceCollection AddRequestLimits(this IServiceCollection services) =>
         services.AddRateLimiter(options =>
@@ -23,8 +26,10 @@ public static class RateLimitPolicies
             Add(options, Login, permits: 10, TimeSpan.FromMinutes(1), ClientAddress);
             Add(options, Register, permits: 10, TimeSpan.FromHours(1), ClientAddress);
             Add(options, Upload, permits: 60, TimeSpan.FromMinutes(10), Account);
+            Add(options, Capture, permits: 120, TimeSpan.FromMinutes(10), Account);
             Add(options, Retrain, permits: 5, TimeSpan.FromMinutes(10), Account);
             Add(options, Sharing, permits: 20, TimeSpan.FromMinutes(10), Account);
+            Add(options, Integrations, permits: 20, TimeSpan.FromMinutes(10), Account);
 
             options.OnRejected = async (context, ct) =>
             {
@@ -35,7 +40,7 @@ public static class RateLimitPolicies
                     response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
                 }
 
-                await response.WriteAsJsonAsync(new { message = "Too many requests. Wait a little and try again." }, ct);
+                await response.WriteAsJsonAsync(ApiErrors.TooManyRequests, ct);
             };
         });
 

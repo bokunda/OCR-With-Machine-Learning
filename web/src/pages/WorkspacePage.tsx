@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Loader2, Lock, Plus, Trash2, Upload } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { apiClient, ApiError, buildProtectedImageUrl } from '../api/client';
+import { apiClient, buildProtectedImageUrl } from '../api/client';
 import { categoryLabel, Confidence } from '../components/common/CategoryBadge';
+import { FolderFields } from '../components/folders/FolderFields';
 import { FolderSharing } from '../components/folders/FolderSharing';
 import { UploadModal } from '../components/folders/UploadModal';
 import { useAuth } from '../context/AuthContext';
@@ -13,6 +14,7 @@ import type {
   FolderDto,
 } from '../types/api';
 import { isBeingRead, READING_POLL_MS } from './documentStatus';
+import { errorText, useT } from '../i18n';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -20,11 +22,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-const TYPE_FILTERS = ['ALL', 'IdCard', 'Document', 'Form', 'Unknown'] as const;
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+const TYPE_FILTERS = ['ALL', 'IdCard', 'Document', 'Form', 'Invoice', 'Unknown'] as const;
 
 export function WorkspacePage() {
+  const t = useT();
   const navigate = useNavigate();
   const { accessToken } = useAuth();
   const [searchParams] = useSearchParams();
@@ -65,7 +66,7 @@ export function WorkspacePage() {
         return data[0]?.id ?? null;
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load workspace folders.');
+      setError(errorText(err, (t) => t.workspace.loadFoldersFailed));
     } finally {
       setLoadingFolders(false);
     }
@@ -78,7 +79,7 @@ export function WorkspacePage() {
       const docs = await apiClient.getFolderDocuments(folderId);
       setDocuments(docs);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load folder documents.');
+      setError(errorText(err, (t) => t.workspace.loadDocumentsFailed));
     } finally {
       setLoadingDocs(false);
     }
@@ -122,7 +123,7 @@ export function WorkspacePage() {
     try {
       await apiClient.exportFolder(folder.id, format);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to export the folder.');
+      setError(errorText(err, (t) => t.workspace.exportFailed));
     }
   };
 
@@ -138,18 +139,14 @@ export function WorkspacePage() {
       setShowNewFolderForm(false);
       await loadFolders(created.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create folder.');
+      setError(errorText(err, (t) => t.workspace.createFailed));
     } finally {
       setCreatingFolder(false);
     }
   };
 
   const handleDeleteFolder = async (folder: FolderDto) => {
-    if (
-      !window.confirm(
-        `Delete folder "${folder.name}" and all ${folder.documentCount} documents inside it?`,
-      )
-    ) {
+    if (!window.confirm(t.workspace.confirmDeleteFolder(folder.name, folder.documentCount))) {
       return;
     }
     setError(null);
@@ -157,12 +154,12 @@ export function WorkspacePage() {
       await apiClient.deleteFolder(folder.id);
       await loadFolders(selectedFolderId === folder.id ? null : selectedFolderId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete folder.');
+      setError(errorText(err, (t) => t.workspace.deleteFolderFailed));
     }
   };
 
   const handleDeleteDocument = async (doc: DocumentSummaryDto) => {
-    if (!window.confirm(`Delete "${doc.originalFileName}"?`)) {
+    if (!window.confirm(t.workspace.confirmDeleteDocument(doc.originalFileName))) {
       return;
     }
     setError(null);
@@ -172,7 +169,7 @@ export function WorkspacePage() {
         await Promise.all([loadDocuments(selectedFolderId), loadFolders(selectedFolderId)]);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete document.');
+      setError(errorText(err, (t) => t.workspace.deleteDocumentFailed));
     }
   };
 
@@ -205,7 +202,7 @@ export function WorkspacePage() {
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col px-0 pt-4 sm:px-8 sm:pb-10">
       {/* Folders are the index tabs on the edge of the book. */}
-      <nav aria-label="Folders" className="flex items-end gap-1 overflow-x-auto px-3 pt-1 sm:px-6">
+      <nav aria-label={t.workspace.folders} className="flex items-end gap-1 overflow-x-auto px-3 pt-1 sm:px-6">
         {folders.map((folder) => {
           const active = folder.id === selectedFolderId;
           return (
@@ -232,21 +229,21 @@ export function WorkspacePage() {
           >
             <input
               type="text"
-              aria-label="New folder name"
+              aria-label={t.workspace.newFolderName}
               autoFocus
               required
               maxLength={80}
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setShowNewFolderForm(false)}
-              placeholder="Folder name"
+              placeholder={t.workspace.folderName}
               className="field w-44"
             />
             <button type="submit" disabled={creatingFolder} className="link">
-              {creatingFolder ? 'Creating…' : 'Create'}
+              {creatingFolder ? t.workspace.creating : t.workspace.create}
             </button>
             <button type="button" onClick={() => setShowNewFolderForm(false)} className="link text-soft">
-              Cancel
+              {t.common.cancel}
             </button>
           </form>
         ) : (
@@ -256,7 +253,7 @@ export function WorkspacePage() {
             className="inline-flex shrink-0 items-center gap-1.5 px-4 pt-1.5 pb-2 font-semibold text-soft hover:text-ink"
           >
             <Plus className="h-4 w-4" />
-            New folder
+            {t.workspace.newFolder}
           </button>
         )}
       </nav>
@@ -265,17 +262,15 @@ export function WorkspacePage() {
         {loadingFolders && folders.length === 0 ? (
           <p className="flex items-center gap-2 p-10 text-soft">
             <Loader2 className="h-5 w-5 animate-spin" />
-            Opening your folders…
+            {t.workspace.opening}
           </p>
         ) : !selectedFolder ? (
           <div className="px-6 py-16 sm:px-12">
             {error && <div className="notice notice-error mb-6">{error}</div>}
-            <h1 className="heading text-6xl">Start with a folder</h1>
-            <p className="mt-3 max-w-[48ch] text-lg text-soft">
-              Folders keep related scans together. Create one, then upload images or PDFs into it.
-            </p>
+            <h1 className="heading text-6xl">{t.workspace.startTitle}</h1>
+            <p className="mt-3 max-w-[48ch] text-lg text-soft">{t.workspace.startText}</p>
             <button type="button" onClick={() => setShowNewFolderForm(true)} className="btn btn-solid mt-6">
-              Create a folder
+              {t.workspace.createFolder}
             </button>
           </div>
         ) : (
@@ -289,6 +284,11 @@ export function WorkspacePage() {
                   onChanged={() => void loadFolders(selectedFolder.id)}
                   onDelete={() => void handleDeleteFolder(selectedFolder)}
                 />
+                <FolderFields
+                  key={`fields-${selectedFolder.id}`}
+                  folder={selectedFolder}
+                  onChanged={() => void loadFolders(selectedFolder.id)}
+                />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {documents.length > 0 && (
@@ -299,7 +299,7 @@ export function WorkspacePage() {
                       onClick={() => setExportMenuOpen((o) => !o)}
                       className="btn text-lg"
                     >
-                      Export
+                      {t.common.export}
                     </button>
                     {exportMenuOpen && (
                       <div className="absolute left-0 z-20 -mt-0.5 w-44 border-2 border-ink bg-sheet sm:right-0 sm:left-auto">
@@ -324,7 +324,7 @@ export function WorkspacePage() {
                 )}
                 <button type="button" onClick={() => setUploadOpen(true)} className="btn btn-solid text-lg">
                   <Upload className="h-4 w-4" />
-                  Upload documents
+                  {t.workspace.upload}
                 </button>
               </div>
             </header>
@@ -332,13 +332,13 @@ export function WorkspacePage() {
             <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t-2 border-ink px-4 py-3 sm:px-8">
               <input
                 type="search"
-                aria-label="Find by file name"
+                aria-label={t.workspace.find}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Find by file name"
+                placeholder={t.workspace.find}
                 className="field max-w-64"
               />
-              <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Filter by type">
+              <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label={t.workspace.filter}>
                 {TYPE_FILTERS.map((cat) => (
                   <button
                     key={cat}
@@ -349,7 +349,7 @@ export function WorkspacePage() {
                       categoryFilter === cat ? 'bg-marker' : 'text-soft hover:text-ink'
                     }`}
                   >
-                    {cat === 'ALL' ? 'All types' : categoryLabel(cat)}
+                    {cat === 'ALL' ? t.common.allTypes : categoryLabel(t, cat)}
                   </button>
                 ))}
               </div>
@@ -360,15 +360,13 @@ export function WorkspacePage() {
             {loadingDocs && documents.length === 0 ? (
               <p className="flex items-center gap-2 border-t border-rule px-8 py-12 text-soft">
                 <Loader2 className="h-5 w-5 animate-spin" />
-                Loading documents…
+                {t.workspace.loadingDocuments}
               </p>
             ) : filteredDocuments.length === 0 ? (
               <div className="border-t border-rule px-4 py-14 sm:px-8">
-                <p className="heading text-4xl">{isFiltered ? 'No matching documents' : 'No entries yet'}</p>
+                <p className="heading text-4xl">{isFiltered ? t.workspace.noMatch : t.workspace.noEntries}</p>
                 <p className="mt-2 max-w-[52ch] text-soft">
-                  {isFiltered
-                    ? 'Try a different name or choose All types.'
-                    : 'Upload PNG, JPG, WEBP, TIFF or PDF files. The text is read as soon as they arrive.'}
+                  {isFiltered ? t.workspace.noMatchHint : t.workspace.noEntriesHint}
                 </p>
               </div>
             ) : (
@@ -410,21 +408,20 @@ export function WorkspacePage() {
                             {doc.originalFileName}
                           </Link>
                           <span className="block text-sm text-soft">
-                            {doc.uploadedByUsername || 'system'},{' '}
-                            {new Date(doc.createdAtUtc).toLocaleDateString()}
-                            {doc.hasFace && ', face found'}
-                            {isBeingRead(doc.status) && <strong>, reading…</strong>}
+                            {doc.uploadedByUsername || t.workspace.deletedAccount},{' '}
+                            {new Date(doc.createdAtUtc).toLocaleDateString(t.locale)}
+                            {doc.hasFace && `, ${t.workspace.faceFound}`}
+                            {isBeingRead(doc.status) && <strong>, {t.workspace.reading}</strong>}
                             {doc.status === 'Failed' && (
-                              <strong className="text-poor">, could not be read</strong>
+                              <strong className="text-poor">, {t.workspace.couldNotRead}</strong>
                             )}
                             {doc.status === 'Ready' && doc.linesToReview > 0 && (
-                              <strong className="text-fair">, {plural(doc.linesToReview, 'line')} to check</strong>
+                              <strong className="text-fair">, {t.workspace.toCheck(doc.linesToReview)}</strong>
                             )}
                             {doc.lockedByUsername && (
                               <strong className="text-fair">
                                 {' '}
-                                <Lock className="mb-0.5 inline h-3.5 w-3.5" /> {doc.lockedByUsername} is
-                                editing
+                                <Lock className="mb-0.5 inline h-3.5 w-3.5" /> {t.workspace.isEditing(doc.lockedByUsername)}
                               </strong>
                             )}
                           </span>
@@ -434,17 +431,17 @@ export function WorkspacePage() {
                           <>
                             <span className="col-start-2 md:col-start-auto">
                               <span className="font-semibold">
-                                {categoryLabel(doc.confirmedType ?? doc.predictedType)}
+                                {categoryLabel(t, doc.confirmedType ?? doc.predictedType)}
                               </span>
                               <span className="ml-2 text-sm text-soft md:ml-0 md:block">
-                                {doc.isConfirmed ? 'Confirmed' : 'Predicted'}
+                                {doc.isConfirmed ? t.workspace.confirmed : t.workspace.predicted}
                               </span>
                             </span>
                             <span className="col-start-3 row-start-1 md:col-start-auto md:row-start-auto">
                               <Confidence value={doc.confidence} />
                             </span>
                             <span className="hidden text-right font-mono text-xs leading-5 text-soft md:block">
-                              {plural(doc.pageCount, 'page')}
+                              {t.workspace.pages(doc.pageCount)}
                               <br />
                               {formatBytes(doc.fileSizeBytes)}
                             </span>
@@ -455,7 +452,7 @@ export function WorkspacePage() {
                       <button
                         type="button"
                         onClick={() => void handleDeleteDocument(doc)}
-                        aria-label={`Delete ${doc.originalFileName}`}
+                        aria-label={t.workspace.deleteNamed(doc.originalFileName)}
                         className="relative z-10 w-12 shrink-0 text-soft hover:text-poor sm:w-14"
                       >
                         <Trash2 className="mx-auto h-4 w-4" />
@@ -465,7 +462,7 @@ export function WorkspacePage() {
                 </ol>
                 <p className="flex justify-end px-4 pt-3 sm:px-8">
                   <span className="double-rule px-1 pb-1 font-mono text-sm">
-                    {plural(filteredDocuments.length, 'document')}, {plural(totalPages, 'page')},{' '}
+                    {t.workspace.documents(filteredDocuments.length)}, {t.workspace.pages(totalPages)},{' '}
                     {formatBytes(totalBytes)}
                   </span>
                 </p>

@@ -1,6 +1,8 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Wordmark } from '../common/Wordmark';
+import { useT } from '../../i18n';
+import { LanguageSwitch } from '../common/LanguageSwitch';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `border-b-[6px] border-double pt-1.5 text-lg font-bold ${
@@ -8,6 +10,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   }`;
 
 export function AppLayout() {
+  const t = useT();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -27,22 +30,26 @@ export function AppLayout() {
         {/* On a phone the pages get a row of their own under the name. */}
         <nav className="order-last flex w-full gap-5 sm:order-none sm:w-auto sm:gap-6">
           <NavLink to="/review" className={navClass}>
-            Review
+            {t.layout.review}
           </NavLink>
           <NavLink to="/workspace" className={navClass}>
-            Documents
+            {t.layout.documents}
           </NavLink>
           <NavLink to="/analytics" className={navClass}>
-            Model
+            {t.layout.model}
           </NavLink>
           <NavLink to="/search" className={navClass}>
-            Search
+            {t.layout.search}
           </NavLink>
         </nav>
         <div className="ml-auto flex items-baseline gap-4">
-          <span className="hidden text-soft sm:inline">{displayName}</span>
+          <LanguageSwitch />
+          <Link to="/account" className="link text-soft">
+            <span className="hidden sm:inline">{displayName}</span>
+            <span className="sm:hidden">{t.layout.account}</span>
+          </Link>
           <button type="button" onClick={() => void handleLogout()} className="link">
-            Sign out
+            {t.layout.signOut}
           </button>
         </div>
       </header>

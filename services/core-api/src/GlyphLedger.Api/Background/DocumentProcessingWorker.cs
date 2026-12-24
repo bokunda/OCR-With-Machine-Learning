@@ -14,6 +14,7 @@ public sealed class DocumentProcessingWorker(
     IServiceScopeFactory scopeFactory,
     IDocumentLockTracker lockTracker,
     IHubContext<DocumentLockHub> hubContext,
+    WebhookSignal webhookSignal,
     ILogger<DocumentProcessingWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -46,11 +47,12 @@ public sealed class DocumentProcessingWorker(
             return;
         }
 
+        webhookSignal.Notify();
         var db = scope.ServiceProvider.GetRequiredService<GlyphLedgerDbContext>();
         db.ChangeTracker.Clear();
         var doc = await db.Documents
             .AsNoTracking()
-            .Include(d => d.Folder)
+            .Include(d => d.Folder!.CustomFields)
             .Include(d => d.UploadedByUser)
             .Include(d => d.Pages)
             .Include(d => d.Lines)

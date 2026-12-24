@@ -1,9 +1,14 @@
+import type { Corners } from '../capture/perspective';
 import type {
   AuthResponse,
   ConfirmedDocumentCategory,
   ConfirmTypeResponse,
   DocumentDetailDto,
+  ApiKeyDto,
+  CustomFieldDto,
+  DocumentExportFormat,
   DocumentSummaryDto,
+  DuplicateDocumentDto,
   FolderDto,
   FolderMemberDto,
   LanguageHint,
@@ -15,6 +20,7 @@ import type {
   ReviewQueueDto,
   SearchResultDto,
   UpdateLineItemDto,
+  WebhookDto,
   UserDto,
 } from '../types/api';
 
@@ -23,12 +29,19 @@ export const STORAGE_KEY = 'glyphledger_auth_session_v1';
 export class ApiError extends Error {
   status: number;
   lockState?: LockStateDto;
+  duplicate?: DuplicateDocumentDto;
+  /** Which of the errors in ApiErrors.cs this is, for a text in the user's language. */
+  code?: string;
+  args: Record<string, string> = {};
+  /** False when the server sent no explanation. */
+  hasMessage = true;
 
-  constructor(message: string, status: number, lockState?: LockStateDto) {
+  constructor(message: string, status: number, lockState?: LockStateDto, duplicate?: DuplicateDocumentDto) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.lockState = lockState;
+    this.duplicate = duplicate;
   }
 }
 
@@ -83,16 +96,22 @@ function notifySessionListeners(session: AuthResponse | null): void {
 }
 
 async function parseErrorResponse(res: Response): Promise<ApiError> {
-  let message = `Request failed (${res.status})`;
+  let message: string | undefined;
+  let code: string | undefined;
+  let args: Record<string, string> | undefined;
   let lockState: LockStateDto | undefined;
+  let duplicate: DuplicateDocumentDto | undefined;
 
   try {
     const contentType = res.headers.get('content-type') ?? '';
     if (contentType.includes('application/json')) {
       const data = (await res.json()) as {
         message?: string;
+        code?: string;
+        args?: Record<string, string> | null;
         title?: string;
         lockState?: LockStateDto;
+        duplicate?: DuplicateDocumentDto;
         isLocked?: boolean;
         documentId?: string;
       };
@@ -101,6 +120,9 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
       } else if (data?.title) {
         message = data.title;
       }
+      code = data?.code;
+      args = data?.args ?? undefined;
+      duplicate = data?.duplicate;
       if (data?.lockState) {
         lockState = data.lockState;
       } else if (typeof data?.isLocked === 'boolean' && data?.documentId) {
@@ -116,7 +138,11 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
     // Use fallback status message
   }
 
-  return new ApiError(message, res.status, lockState);
+  const error = new ApiError(message ?? `Request failed (${res.status})`, res.status, lockState, duplicate);
+  error.hasMessage = message !== undefined;
+  error.code = code;
+  error.args = args ?? {};
+  return error;
 }
 
 /** Refresh tokens are single-use, so only one tab may rotate the shared session at a time. */
@@ -224,7 +250,9 @@ async function requestJson<T>(
     return undefined as T;
   }
 
-  return (await res.json()) as T;
+  // Some accepted requests, such as a webhook test, answer without a body.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 /** Prefers the RFC 5987 `filename*` so names such as "lična karta" survive the download. */
@@ -304,6 +332,48 @@ export const apiClient = {
     return requestJson<UserDto>('/api/auth/me');
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    notifySessionListeners(
+      await requestJson<AuthResponse>('/api/account/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      }),
+    );
+  },
+
+  async deleteAccount(password: string): Promise<void> {
+    await requestJson<void>('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) });
+    notifySessionListeners(null);
+  },
+
+  getApiKeys(): Promise<ApiKeyDto[]> {
+    return requestJson<ApiKeyDto[]>('/api/account/keys');
+  },
+
+  createApiKey(name: string): Promise<{ details: ApiKeyDto; key: string }> {
+    return requestJson('/api/account/keys', { method: 'POST', body: JSON.stringify({ name }) });
+  },
+
+  revokeApiKey(id: string): Promise<void> {
+    return requestJson<void>(`/api/account/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  getWebhooks(): Promise<WebhookDto[]> {
+    return requestJson<WebhookDto[]>('/api/account/webhooks');
+  },
+
+  createWebhook(url: string): Promise<{ details: WebhookDto; secret: string }> {
+    return requestJson('/api/account/webhooks', { method: 'POST', body: JSON.stringify({ url }) });
+  },
+
+  deleteWebhook(id: string): Promise<void> {
+    return requestJson<void>(`/api/account/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  testWebhook(id: string): Promise<void> {
+    return requestJson<void>(`/api/account/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' });
+  },
+
   getFolders(): Promise<FolderDto[]> {
     return requestJson<FolderDto[]>('/api/folders');
   },
@@ -331,10 +401,12 @@ export const apiClient = {
     folderId: string,
     languageHint: LanguageHint,
     files: File[],
+    allowDuplicate = false,
   ): Promise<DocumentDetailDto[]> {
     const formData = new FormData();
     formData.append('folderId', folderId);
     formData.append('languageHint', languageHint);
+    formData.append('allowDuplicate', String(allowDuplicate));
     for (const file of files) {
       formData.append('files', file);
     }
@@ -342,6 +414,17 @@ export const apiClient = {
       method: 'POST',
       body: formData,
     });
+  },
+
+  /** Where the sheet is in a small copy of a photo, or null when that is not clear. */
+  async findPageCorners(preview: Blob): Promise<Corners | null> {
+    const formData = new FormData();
+    formData.append('file', preview, 'photo.jpg');
+    const { corners } = await requestJson<{ corners: [number, number][] | null }>('/api/documents/page-corners', {
+      method: 'POST',
+      body: formData,
+    });
+    return corners && (corners.map(([x, y]) => ({ x, y })) as Corners);
   },
 
   getDocument(id: string): Promise<DocumentDetailDto> {
@@ -398,7 +481,7 @@ export const apiClient = {
 
   async exportDocument(
     id: string,
-    format: 'json' | 'md' | 'txt',
+    format: DocumentExportFormat,
     fallbackBaseName = 'document',
   ): Promise<void> {
     await downloadFile(
@@ -419,6 +502,21 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ usernameOrEmail }),
     });
+  },
+
+  /** Changes the field with the given id, or adds a new one when it is null. */
+  saveCustomField(folderId: string, id: string | null, field: Omit<CustomFieldDto, 'id'>): Promise<CustomFieldDto> {
+    return requestJson<CustomFieldDto>(
+      `/api/folders/${encodeURIComponent(folderId)}/fields${id ? `/${encodeURIComponent(id)}` : ''}`,
+      { method: id ? 'PUT' : 'POST', body: JSON.stringify(field) },
+    );
+  },
+
+  deleteCustomField(folderId: string, id: string): Promise<void> {
+    return requestJson<void>(
+      `/api/folders/${encodeURIComponent(folderId)}/fields/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    );
   },
 
   removeFolderMember(folderId: string, userId: string): Promise<void> {

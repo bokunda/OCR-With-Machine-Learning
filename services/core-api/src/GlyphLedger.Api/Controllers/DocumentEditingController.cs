@@ -1,3 +1,4 @@
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Api.Hubs;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
@@ -23,6 +24,7 @@ public sealed class DocumentEditingController(
     private const int MaxFieldLength = 500;
 
     [HttpPut("lines")]
+    [AllowApiKey]
     public async Task<ActionResult<DocumentDetailDto>> UpdateLines(
         Guid id,
         [FromBody] UpdateDocumentLinesRequest request,
@@ -36,7 +38,7 @@ public sealed class DocumentEditingController(
 
         if (request.Lines is null)
         {
-            return BadRequest(new { message = "Lines payload is required." });
+            return BadRequest(ApiErrors.LinesRequired);
         }
 
         var lines = doc.Lines.ToDictionary(l => l.Id);
@@ -55,16 +57,14 @@ public sealed class DocumentEditingController(
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "Re-classifying document {DocumentId} failed.", id);
-            return StatusCode(StatusCodes.Status502BadGateway, new
-            {
-                message = "AI engine failed while classifying updated text."
-            });
+            return StatusCode(StatusCodes.Status502BadGateway, ApiErrors.ClassifyFailed);
         }
 
         return Ok(await SaveAndPublishAsync(doc, ct));
     }
 
     [HttpPut("fields")]
+    [AllowApiKey]
     public async Task<ActionResult<DocumentDetailDto>> UpdateFields(
         Guid id,
         [FromBody] UpdateFieldsRequest request,
@@ -78,15 +78,15 @@ public sealed class DocumentEditingController(
 
         if (request.Fields is null || request.Fields.Count == 0)
         {
-            return BadRequest(new { message = "At least one field is required." });
+            return BadRequest(ApiErrors.FieldsRequired);
         }
 
         var corrections = DocumentPipelineMapper.ReadFieldCorrections(doc);
         foreach (var (name, value) in request.Fields)
         {
-            if (!DocumentPipelineMapper.IsEditableField(doc, name))
+            if (!DocumentPipelineMapper.IsEditableField(doc, name) && !CustomFieldReader.IsFieldOf(doc.Folder, name))
             {
-                return BadRequest(new { message = $"The field '{name}' cannot be edited." });
+                return BadRequest(ApiErrors.FieldNotEditable(name));
             }
 
             if (value is null)
@@ -95,7 +95,7 @@ public sealed class DocumentEditingController(
             }
             else if (value.Trim().Length > MaxFieldLength)
             {
-                return BadRequest(new { message = $"A field can hold at most {MaxFieldLength} characters." });
+                return BadRequest(ApiErrors.FieldTooLong(MaxFieldLength));
             }
             else
             {
@@ -116,7 +116,7 @@ public sealed class DocumentEditingController(
     {
         if (!Enum.IsDefined(request.ConfirmedType) || request.ConfirmedType == DocumentCategory.Unknown)
         {
-            return BadRequest(new { message = "ConfirmedType must be IdCard, Document, or Form." });
+            return BadRequest(ApiErrors.TypeInvalid);
         }
 
         var (doc, problem) = await LoadForEditingAsync(id, ct);
@@ -135,14 +135,12 @@ public sealed class DocumentEditingController(
                 autoRetrain: true,
                 source: CurrentUserId.ToString(),
                 ct);
+            await textService.ReadFieldsForAsync(doc, request.ConfirmedType, ct);
         }
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "Submitting the training sample for document {DocumentId} failed.", id);
-            return StatusCode(StatusCodes.Status502BadGateway, new
-            {
-                message = "AI engine failed while recording active learning sample."
-            });
+            return StatusCode(StatusCodes.Status502BadGateway, ApiErrors.SampleFailed);
         }
 
         doc.ConfirmedType = request.ConfirmedType;

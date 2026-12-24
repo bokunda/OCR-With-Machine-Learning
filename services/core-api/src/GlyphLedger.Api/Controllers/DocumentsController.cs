@@ -1,3 +1,4 @@
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Api.RateLimiting;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
@@ -16,21 +17,24 @@ namespace GlyphLedger.Api.Controllers;
 public sealed class DocumentsController(
     GlyphLedgerDbContext db,
     IFileStorageService fileStorage,
+    IAiEngineClient aiClient,
     IDocumentLockTracker lockTracker,
     DocumentProcessingQueue processingQueue,
     ILogger<DocumentsController> logger) : ApiControllerBase(db, lockTracker)
 {
     private const int MaxLanguageHintLength = 32;
     private const int MaxFileNameLength = 260;
+    private const int MaxPreviewBytes = 2 * 1024 * 1024;
 
     [HttpGet("/api/folders/{folderId:guid}/documents")]
+    [AllowApiKey]
     public async Task<ActionResult<IReadOnlyList<DocumentSummaryDto>>> GetFolderDocuments(
         Guid folderId,
         CancellationToken ct)
     {
         if (!await Db.Folders.AccessibleTo(CurrentUserId).AnyAsync(f => f.Id == folderId, ct))
         {
-            return NotFound(new { message = "Folder not found." });
+            return NotFound(ApiErrors.FolderNotFound);
         }
 
         var docs = await Db.Documents
@@ -52,30 +56,35 @@ public sealed class DocumentsController(
             .ToList());
     }
 
-    /// <summary>Stores the files and returns at once; each document is Pending until the background worker has read it.</summary>
+    /// <summary>
+    /// Stores the files and returns at once; each document is Pending until the background worker has read it.
+    /// A file the user can already open somewhere is refused with its location, unless allowDuplicate is set.
+    /// </summary>
     [HttpPost]
+    [AllowApiKey]
     [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<ActionResult<IReadOnlyList<DocumentDetailDto>>> UploadDocuments(
         [FromForm] Guid folderId,
         [FromForm] string? languageHint,
         [FromForm] List<IFormFile> files,
-        CancellationToken ct)
+        [FromForm] bool allowDuplicate = false,
+        CancellationToken ct = default)
     {
         var folder = await Db.Folders.AccessibleTo(CurrentUserId).SingleOrDefaultAsync(f => f.Id == folderId, ct);
         if (folder is null)
         {
-            return NotFound(new { message = "Folder not found." });
+            return NotFound(ApiErrors.FolderNotFound);
         }
 
         if (files is null || files.Count == 0)
         {
-            return BadRequest(new { message = "At least one file is required." });
+            return BadRequest(ApiErrors.FileRequired);
         }
 
         var effectiveHint = string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint.Trim();
         if (effectiveHint.Length > MaxLanguageHintLength)
         {
-            return BadRequest(new { message = "Language hint is too long." });
+            return BadRequest(ApiErrors.LanguageHintTooLong);
         }
 
         var user = await GetCurrentUserAsync(ct);
@@ -84,7 +93,7 @@ public sealed class DocumentsController(
             return Unauthorized();
         }
 
-        var validatedFiles = new List<(IFormFile File, string MimeType)>(files.Count);
+        var validatedFiles = new List<(IFormFile File, string MimeType, string ContentHash)>(files.Count);
         foreach (var file in files)
         {
             await using var stream = file.OpenReadStream();
@@ -96,16 +105,24 @@ public sealed class DocumentsController(
 
             if (!isValid)
             {
-                return BadRequest(new { message = error ?? $"Invalid upload '{file.FileName}'." });
+                return BadRequest(error);
             }
 
-            validatedFiles.Add((file, detectedMimeType));
+            stream.Position = 0;
+            var contentHash = await ContentHasher.HashAsync(stream, ct);
+            if (!allowDuplicate && await FindDuplicateAsync(contentHash, ct) is { } duplicate)
+            {
+                var problem = ApiErrors.Duplicate(file.FileName, duplicate.FileName, duplicate.FolderName);
+                return Conflict(new { problem.Code, problem.Message, problem.Args, duplicate });
+            }
+
+            validatedFiles.Add((file, detectedMimeType, contentHash));
         }
 
         var createdDocs = new List<Document>(validatedFiles.Count);
         try
         {
-            foreach (var (file, detectedMimeType) in validatedFiles)
+            foreach (var (file, detectedMimeType, contentHash) in validatedFiles)
             {
                 var docId = Guid.NewGuid();
                 await using var uploadStream = file.OpenReadStream();
@@ -122,6 +139,7 @@ public sealed class DocumentsController(
                     StoredFilePath = storedPath,
                     MimeType = detectedMimeType,
                     FileSizeBytes = file.Length,
+                    ContentHash = contentHash,
                     LanguageHint = effectiveHint,
                     Status = DocumentStatus.Pending,
                     UploadedByUserId = user.Id,
@@ -154,7 +172,45 @@ public sealed class DocumentsController(
             createdDocs.Select(d => DocumentPipelineMapper.ToDetailDto(d, LockTracker)).ToList());
     }
 
+    /// <summary>
+    /// Suggests where the sheet is in a small copy of a photo, before anything is uploaded. The copy is not stored.
+    /// </summary>
+    [HttpPost("page-corners")]
+    [EnableRateLimiting(RateLimitPolicies.Capture)]
+    public async Task<ActionResult<PageCornersDto>> FindPageCorners(IFormFile? file, CancellationToken ct)
+    {
+        if (file is null)
+        {
+            return BadRequest(ApiErrors.FileRequired);
+        }
+
+        if (file.Length > MaxPreviewBytes)
+        {
+            return BadRequest(ApiErrors.FileTooLarge(MaxPreviewBytes));
+        }
+
+        await using var stream = file.OpenReadStream();
+        var (isValid, error, _) = fileStorage.ValidateUpload("photo.jpg", file.ContentType, file.Length, stream);
+        if (!isValid)
+        {
+            return BadRequest(error);
+        }
+
+        stream.Position = 0;
+        try
+        {
+            return Ok(new PageCornersDto(await aiClient.FindPageCornersAsync(stream, ct)));
+        }
+        catch (HttpRequestException ex)
+        {
+            // Only a suggestion; the corners can be placed by hand.
+            logger.LogWarning(ex, "Looking for the corners of a page failed.");
+            return Ok(new PageCornersDto(null));
+        }
+    }
+
     [HttpGet("{id:guid}")]
+    [AllowApiKey]
     public async Task<ActionResult<DocumentDetailDto>> GetDocument(Guid id, CancellationToken ct)
     {
         var doc = await FullDocuments().AsNoTracking().SingleOrDefaultAsync(d => d.Id == id, ct);
@@ -162,6 +218,7 @@ public sealed class DocumentsController(
     }
 
     [HttpGet("{id:guid}/pages/{pageNumber:int}/image")]
+    [AllowApiKey]
     public async Task<IActionResult> GetPageImage(Guid id, int pageNumber, CancellationToken ct)
     {
         var page = await Db.Documents
@@ -197,6 +254,7 @@ public sealed class DocumentsController(
     }
 
     [HttpDelete("{id:guid}")]
+    [AllowApiKey]
     public async Task<IActionResult> DeleteDocument(Guid id, CancellationToken ct)
     {
         var user = await GetCurrentUserAsync(ct);
@@ -237,6 +295,7 @@ public sealed class DocumentsController(
 
     /// <summary>Queues the document to be read again. Its current text stays until the new reading is ready.</summary>
     [HttpPost("{id:guid}/reanalyze")]
+    [AllowApiKey]
     [EnableRateLimiting(RateLimitPolicies.Upload)]
     public async Task<ActionResult<DocumentDetailDto>> ReanalyzeDocument(
         Guid id,
@@ -252,7 +311,7 @@ public sealed class DocumentsController(
         var hint = string.IsNullOrWhiteSpace(request?.LanguageHint) ? doc.LanguageHint : request.LanguageHint.Trim();
         if (hint.Length > MaxLanguageHintLength)
         {
-            return BadRequest(new { message = "Language hint is too long." });
+            return BadRequest(ApiErrors.LanguageHintTooLong);
         }
 
         doc.LanguageHint = hint;
@@ -263,6 +322,13 @@ public sealed class DocumentsController(
 
         return Accepted(DocumentPipelineMapper.ToDetailDto(doc, LockTracker));
     }
+
+    private Task<DuplicateDocumentDto?> FindDuplicateAsync(string contentHash, CancellationToken ct) => Db.Documents
+        .AccessibleTo(CurrentUserId)
+        .Where(d => d.ContentHash == contentHash)
+        .OrderBy(d => d.CreatedAtUtc)
+        .Select(d => new DuplicateDocumentDto(d.Id, d.OriginalFileName, d.FolderId, d.Folder!.Name))
+        .FirstOrDefaultAsync(ct);
 
     private static string TruncateFileName(string fileName)
     {

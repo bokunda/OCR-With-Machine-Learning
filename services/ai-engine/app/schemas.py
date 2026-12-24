@@ -2,8 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-DocumentCategory = Literal["Unknown", "IdCard", "Document", "Form"]
-TrainableCategory = Literal["IdCard", "Document", "Form"]
+DocumentCategory = Literal["Unknown", "IdCard", "Document", "Form", "Invoice"]
+TrainableCategory = Literal["IdCard", "Document", "Form", "Invoice"]
 
 
 class BoundingBox(BaseModel):
@@ -72,6 +72,35 @@ class OcrLineDto(BaseModel):
     bbox: BoundingBox
 
 
+class TextLine(BaseModel):
+    text: str
+    bbox: BoundingBox
+
+
+class TextPage(BaseModel):
+    page_number: int
+    lines: list[TextLine]
+
+
+class CodeDto(BaseModel):
+    """A QR code or barcode. What the fields mean depends on the kind."""
+
+    format: str
+    text: str
+    kind: Literal["payment", "fiscal_receipt", "link", "text"]
+    fields: dict[str, str] = Field(default_factory=dict)
+    problems: list[str] = Field(default_factory=list)
+    """Names of the fields whose check digits do not add up."""
+    bbox: BoundingBox
+
+
+class TableDto(BaseModel):
+    """A table as rows of cells. A cell lists the line_index of every line in it, so it never copies their text."""
+
+    bbox: BoundingBox
+    rows: list[list[list[int]]]
+
+
 class PageAnalysis(BaseModel):
     page_number: int
     width: int
@@ -79,6 +108,8 @@ class PageAnalysis(BaseModel):
     rendered_png_base64: str | None = None
     lines: list[OcrLineDto]
     faces: list[BoundingBox]
+    codes: list[CodeDto] = Field(default_factory=list)
+    tables: list[TableDto] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):
@@ -96,6 +127,11 @@ class ClassifyRequest(BaseModel):
     text: str
     lines: list[str] = Field(default_factory=list)
     has_face: bool = False
+    pages: list[TextPage] = Field(default_factory=list)
+    """The same lines with their places, which fields of invoices are read from."""
+    codes: list[CodeDto] = Field(default_factory=list)
+    category: TrainableCategory | None = None
+    """The type a person confirmed: fields are read for it instead of the predicted one."""
 
 
 class ClassifyResponse(BaseModel):
@@ -109,6 +145,12 @@ class ActiveLearningSampleRequest(BaseModel):
     has_face: bool = False
     auto_retrain: bool = True
     source: str = Field(default="", max_length=64)
+
+
+class PageCornersResponse(BaseModel):
+    """Four (x, y) corners as fractions of the photo, clockwise from the top left, or null when none are clear."""
+
+    corners: list[tuple[float, float]] | None
 
 
 class HealthResponse(BaseModel):

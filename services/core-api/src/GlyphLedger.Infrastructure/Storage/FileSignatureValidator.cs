@@ -1,3 +1,4 @@
+using GlyphLedger.Application.DTOs;
 namespace GlyphLedger.Infrastructure.Storage;
 
 /// <summary>
@@ -26,25 +27,25 @@ public static class FileSignatureValidator
     private static readonly byte[] TiffLeMagic = [0x49, 0x49, 0x2A, 0x00];
     private static readonly byte[] TiffBeMagic = [0x4D, 0x4D, 0x00, 0x2A];
 
-    public static (bool IsValid, string? Error, string DetectedMimeType) Validate(
+    public static (bool IsValid, ApiError? Error, string DetectedMimeType) Validate(
         string fileName,
         long length,
         Stream headerStream)
     {
         if (length <= 0)
         {
-            return (false, "File is empty.", string.Empty);
+            return (false, ApiErrors.FileEmpty, string.Empty);
         }
 
         if (length > MaxFileSizeBytes)
         {
-            return (false, $"File exceeds the maximum allowed size of {MaxFileSizeBytes} bytes (20 MB).", string.Empty);
+            return (false, ApiErrors.FileTooLarge(MaxFileSizeBytes), string.Empty);
         }
 
         var extension = Path.GetExtension(fileName ?? string.Empty);
         if (string.IsNullOrWhiteSpace(extension) || !AllowedMimeTypes.TryGetValue(extension, out var mimeType))
         {
-            return (false, $"Unsupported file extension '{extension}'. Allowed: .png, .jpg, .jpeg, .webp, .tiff, .tif, .pdf.", string.Empty);
+            return (false, ApiErrors.FileTypeUnsupported(extension), string.Empty);
         }
 
         Span<byte> header = stackalloc byte[12];
@@ -87,7 +88,7 @@ public static class FileSignatureValidator
 
         if (!signatureValid)
         {
-            return (false, $"File signature does not match declared extension '{extension}'.", string.Empty);
+            return (false, ApiErrors.FileTypeMismatch(extension), string.Empty);
         }
 
         return (true, null, mimeType);

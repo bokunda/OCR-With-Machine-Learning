@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using GlyphLedger.Application.DTOs;
+using GlyphLedger.Domain.Entities;
 
 namespace GlyphLedger.Infrastructure.Documents;
 
-public static class DocumentExporter
+public static partial class DocumentExporter
 {
     private static readonly string[] FixedColumns = ["File", "Type", "Type confirmed", "Confidence", "Pages", "Added"];
 
@@ -44,6 +46,32 @@ public static class DocumentExporter
 
                 sb.AppendLine();
             }
+        }
+
+        if (detail.CustomFields.Count > 0)
+        {
+            sb.AppendLine("## Folder Fields");
+            foreach (var field in detail.CustomFields)
+            {
+                sb.AppendLine($"- **{field.Name}:** {field.Value}");
+            }
+
+            sb.AppendLine();
+        }
+
+        if (detail.Codes.Count > 0)
+        {
+            sb.AppendLine("## Codes");
+            foreach (var code in detail.Codes)
+            {
+                sb.AppendLine($"- **{code.Format}, page {code.PageNumber}:** {code.Text.ReplaceLineEndings(" ")}");
+                foreach (var (name, value) in code.Fields)
+                {
+                    sb.AppendLine($"  - {HumanizeFieldName(name)}: {value}");
+                }
+            }
+
+            sb.AppendLine();
         }
 
         sb.AppendLine("## OCR Text");
@@ -86,10 +114,17 @@ public static class DocumentExporter
         {
             for (var column = 0; column < row.Count; column++)
             {
-                sheet.Cell(rowNumber, column + 1).Value = row[column] switch
+                var cell = sheet.Cell(rowNumber, column + 1);
+                if (row[column] is DateTime)
+                {
+                    cell.Style.DateFormat.Format = "yyyy-mm-dd";
+                }
+
+                cell.Value = row[column] switch
                 {
                     DateTime date => date.Date,
                     double number => number,
+                    decimal number => number,
                     int number => number,
                     var other => TruncateForExcel(other as string ?? string.Empty)
                 };
@@ -101,14 +136,150 @@ public static class DocumentExporter
         sheet.Row(1).Style.Font.Bold = true;
         sheet.SheetView.FreezeRows(1);
         sheet.Column(Array.IndexOf(FixedColumns, "Confidence") + 1).Style.NumberFormat.Format = "0.0%";
-        sheet.Column(Array.IndexOf(FixedColumns, "Added") + 1).Style.DateFormat.Format = "yyyy-mm-dd";
         sheet.Columns().Width = 24;
+        AddInvoicesSheet(workbook, documents);
         workbook.Properties.Title = folderName;
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
     }
+
+    /// <summary>One sheet for every table in the document.</summary>
+    public static byte[] ToTablesXlsx(DocumentDetailDto detail)
+    {
+        using var workbook = new XLWorkbook();
+        foreach (var page in detail.Pages.OrderBy(p => p.PageNumber))
+        {
+            var texts = page.Lines.ToDictionary(l => l.LineIndex, l => l.Text);
+            foreach (var table in page.Tables)
+            {
+                var sheet = workbook.AddWorksheet($"Table {workbook.Worksheets.Count + 1} (page {page.PageNumber})");
+                for (var row = 0; row < table.Rows.Count; row++)
+                {
+                    for (var column = 0; column < table.Rows[row].Count; column++)
+                    {
+                        var text = string.Join(' ', table.Rows[row][column].Select(i => texts.GetValueOrDefault(i, string.Empty)));
+                        var cell = sheet.Cell(row + 1, column + 1);
+                        if (PlainNumber().IsMatch(text) && ParseAmount(text) is { } number)
+                        {
+                            cell.Value = number;
+                            cell.Style.NumberFormat.Format = text.Contains(',') || text.Contains('.') ? "#,##0.00" : "0";
+                        }
+                        else if (text.Length > 0)
+                        {
+                            // Set as text, so that nothing from a scan ever runs as a formula.
+                            cell.Value = TruncateForExcel(text);
+                        }
+                    }
+                }
+
+                sheet.Columns().AdjustToContents(8d, 60d);
+            }
+        }
+
+        workbook.Properties.Title = detail.OriginalFileName;
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// Amounts with two decimals and short whole numbers. "1.000" may be one or a thousand, and "007" and long numbers
+    /// are codes, so those stay text.
+    /// </summary>
+    [GeneratedRegex(@"^-?(?:\d{1,3}(?:[ .,]\d{3})+|\d+)[.,]\d{2}$|^-?(?:0|[1-9]\d{0,5})$")]
+    private static partial Regex PlainNumber();
+
+    private static readonly (string Header, string Field)[] InvoiceColumns =
+    [
+        ("Issuer", "issuer_name"),
+        ("Issuer tax ID", "issuer_tax_id"),
+        ("Buyer", "buyer_name"),
+        ("Buyer tax ID", "buyer_tax_id"),
+        ("Invoice number", "invoice_number"),
+        ("Issued", "issue_date"),
+        ("Due", "due_date"),
+        ("Net", "net_amount"),
+        ("VAT", "vat_amount"),
+        ("Total", "total_amount"),
+        ("Currency", "currency"),
+        ("Account", "account"),
+    ];
+
+    /// <summary>Invoices on their own, with dates and amounts Excel can sort and add up.</summary>
+    private static void AddInvoicesSheet(XLWorkbook workbook, IReadOnlyList<DocumentDetailDto> documents)
+    {
+        var invoices = documents
+            .Where(d => (d.ConfirmedType ?? d.PredictedType) == DocumentCategory.Invoice
+                && d.ExtractedFields.ValueKind == JsonValueKind.Object)
+            .ToList();
+        if (invoices.Count == 0)
+        {
+            return;
+        }
+
+        var sheet = workbook.AddWorksheet("Invoices");
+        sheet.Cell(1, 1).Value = "File";
+        for (var column = 0; column < InvoiceColumns.Length; column++)
+        {
+            var (header, field) = InvoiceColumns[column];
+            sheet.Cell(1, column + 2).Value = header;
+            for (var row = 0; row < invoices.Count; row++)
+            {
+                var text = invoices[row].ExtractedFields.TryGetProperty(field, out var value) ? FieldText(value) : string.Empty;
+                sheet.Cell(row + 2, column + 2).Value =
+                    field.EndsWith("_amount", StringComparison.Ordinal) && ParseAmount(text) is { } amount ? amount
+                    : field.EndsWith("_date", StringComparison.Ordinal) && ParseDate(text) is { } date ? date
+                    : text.Length > 0 ? TruncateForExcel(text) : Blank.Value;
+            }
+
+            if (field.EndsWith("_amount", StringComparison.Ordinal))
+            {
+                sheet.Column(column + 2).Style.NumberFormat.Format = "#,##0.00";
+            }
+            else if (field.EndsWith("_date", StringComparison.Ordinal))
+            {
+                sheet.Column(column + 2).Style.DateFormat.Format = "yyyy-mm-dd";
+            }
+        }
+
+        for (var row = 0; row < invoices.Count; row++)
+        {
+            sheet.Cell(row + 2, 1).Value = invoices[row].OriginalFileName;
+        }
+
+        sheet.Row(1).Style.Font.Bold = true;
+        sheet.SheetView.FreezeRows(1);
+        sheet.Columns().Width = 20;
+    }
+
+    /// <summary>"1234.50" as extracted, or the way a person typed it: "1.234,50", "1 234,50", "1,234.50".</summary>
+    public static decimal? ParseAmount(string text)
+    {
+        var compact = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        var lastSeparator = compact.LastIndexOfAny([',', '.']);
+        // Three digits after the last separator are thousands: "12.000". Nothing starts with zero thousand: "0.250".
+        var hasDecimals = lastSeparator >= 0
+            && (compact.Length - lastSeparator - 1 != 3 || compact[..lastSeparator] is "0" or "-0");
+        var whole = (hasDecimals ? compact[..lastSeparator] : compact).Replace(",", string.Empty).Replace(".", string.Empty);
+        return decimal.TryParse(
+            hasDecimals ? $"{whole}.{compact[(lastSeparator + 1)..]}" : whole,
+            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture,
+            out var amount)
+            ? amount
+            : null;
+    }
+
+    public static DateTime? ParseDate(string text) => DateTime.TryParseExact(
+        string.Concat(text.Where(c => !char.IsWhiteSpace(c))).TrimEnd('.'),
+        ["yyyy-MM-dd", "d.M.yyyy", "d/M/yyyy", "d-M-yyyy"],
+        CultureInfo.InvariantCulture,
+        DateTimeStyles.None,
+        out var date)
+        ? date
+        : null;
 
     private static IEnumerable<IReadOnlyList<object>> BuildTable(IReadOnlyList<DocumentDetailDto> documents)
     {
@@ -118,7 +289,12 @@ public static class DocumentExporter
             .Distinct()
             .ToList();
 
-        yield return [.. FixedColumns, .. fieldNames.Select(HumanizeFieldName)];
+        var customFields = documents.SelectMany(d => d.CustomFields).DistinctBy(f => f.Id).ToList();
+
+        yield return
+        [
+            .. FixedColumns, .. customFields.Select(f => f.Name), .. fieldNames.Select(HumanizeFieldName)
+        ];
         foreach (var doc in documents)
         {
             yield return
@@ -129,6 +305,7 @@ public static class DocumentExporter
                 doc.Confidence,
                 doc.PageCount,
                 doc.CreatedAtUtc,
+                .. customFields.Select(f => CustomValue(doc.CustomFields.FirstOrDefault(v => v.Id == f.Id))),
                 .. fieldNames.Select(name =>
                     doc.ExtractedFields.ValueKind == JsonValueKind.Object
                     && doc.ExtractedFields.TryGetProperty(name, out var value)
@@ -136,6 +313,18 @@ public static class DocumentExporter
                         : string.Empty)
             ];
         }
+    }
+
+    /// <summary>What a person typed may not be a number or a date; then it stays text.</summary>
+    private static object CustomValue(CustomFieldValueDto? field)
+    {
+        var text = field?.Value ?? string.Empty;
+        return field?.Type switch
+        {
+            CustomFieldType.Number when ParseAmount(text) is { } number => number,
+            CustomFieldType.Date when ParseDate(text) is { } date => date,
+            _ => text
+        };
     }
 
     private static string HumanizeFieldName(string name)

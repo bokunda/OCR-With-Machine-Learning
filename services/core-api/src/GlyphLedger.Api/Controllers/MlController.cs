@@ -25,7 +25,7 @@ public sealed class MlController(
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "Failed to retrieve ML metrics from AI engine.");
-            return StatusCode(StatusCodes.Status502BadGateway, new { message = "AI engine metrics unavailable." });
+            return StatusCode(StatusCodes.Status502BadGateway, ApiErrors.MetricsUnavailable);
         }
     }
 
@@ -41,7 +41,7 @@ public sealed class MlController(
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "Failed to trigger ML retrain on AI engine.");
-            return StatusCode(StatusCodes.Status502BadGateway, new { message = "AI engine retrain failed." });
+            return StatusCode(StatusCodes.Status502BadGateway, ApiErrors.RetrainFailed);
         }
     }
 }

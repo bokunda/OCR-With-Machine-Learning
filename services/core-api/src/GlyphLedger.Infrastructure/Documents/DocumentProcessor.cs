@@ -2,6 +2,7 @@ using System.Net;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Domain.Entities;
 using GlyphLedger.Infrastructure.Persistence;
+using GlyphLedger.Infrastructure.Webhooks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -44,6 +45,7 @@ public sealed class DocumentProcessor(
             await db.DocumentPages.Where(p => p.DocumentId == documentId).ExecuteDeleteAsync(ct);
             db.DocumentPages.AddRange(newPages);
             db.OcrLines.AddRange(newLines);
+            await WebhookOutbox.StageAsync(db, WebhookOutbox.DocumentReady, doc, doc.Status, ct);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return true;
@@ -78,7 +80,7 @@ public sealed class DocumentProcessor(
             {
                 await using var original = await fileStorage.OpenReadAsync(doc.StoredFilePath, ct)
                     ?? throw new FileNotFoundException("The original file is missing from storage.");
-                return await aiClient.AnalyzeDocumentAsync(original, doc.OriginalFileName, doc.LanguageHint, ct);
+                return await aiClient.AnalyzeDocumentAsync(original, doc.OriginalFileName, doc.LanguageHint, doc.ConfirmedType, ct);
             }
             catch (HttpRequestException ex) when (ex.StatusCode != HttpStatusCode.BadRequest && attempt < MaxAttempts)
             {
@@ -99,6 +101,11 @@ public sealed class DocumentProcessor(
             .ExecuteUpdateAsync(
                 set => set.SetProperty(d => d.Status, status).SetProperty(d => d.ErrorMessage, message),
                 ct);
+        if (await db.Documents.AsNoTracking().SingleOrDefaultAsync(d => d.Id == documentId, ct) is { } doc)
+        {
+            await WebhookOutbox.StageAsync(db, WebhookOutbox.DocumentFailed, doc, status, ct);
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private static string DescribeFailure(Exception ex) => ex switch

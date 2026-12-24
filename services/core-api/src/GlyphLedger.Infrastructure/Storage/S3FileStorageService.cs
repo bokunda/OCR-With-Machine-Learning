@@ -1,3 +1,4 @@
+using GlyphLedger.Application.DTOs;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -26,7 +27,7 @@ public sealed class S3FileStorageService(IAmazonS3 s3, IOptions<StorageOptions> 
             ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED
         });
 
-    public (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
+    public (bool IsValid, ApiError? Error, string DetectedMimeType) ValidateUpload(
         string fileName,
         string? contentType,
         long length,

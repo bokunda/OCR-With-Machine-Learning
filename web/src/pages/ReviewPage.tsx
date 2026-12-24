@@ -6,10 +6,12 @@ import { Confidence, REVIEW_THRESHOLD } from '../components/common/CategoryBadge
 import { ScanCrop } from '../components/review/ScanCrop';
 import { useAuth } from '../context/AuthContext';
 import type { ReviewQueueDto } from '../types/api';
+import { errorText, useT } from '../i18n';
 
 const EMPTY_QUEUE_POLL_MS = 5000;
 
 export function ReviewPage() {
+  const t = useT();
   const { accessToken } = useAuth();
   const [queue, setQueue] = useState<ReviewQueueDto | null>(null);
   const [index, setIndex] = useState(0);
@@ -27,7 +29,7 @@ export function ReviewPage() {
       setTexts({});
       setChecked(new Set());
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load the lines to check.');
+      setError(errorText(err, (t) => t.review.loadFailed));
     }
   }, []);
 
@@ -62,7 +64,7 @@ export function ReviewPage() {
     ) : (
       <p className="flex flex-1 items-center justify-center gap-2 text-lg text-soft">
         <Loader2 className="h-5 w-5 animate-spin" />
-        Collecting the lines to check…
+        {t.review.loading}
       </p>
     );
   }
@@ -70,13 +72,10 @@ export function ReviewPage() {
   if (!line) {
     return (
       <div className="mx-auto w-full max-w-[1500px] px-4 pt-10 pb-16 sm:px-8">
-        <h1 className="heading text-[clamp(3.5rem,10vw,8rem)]">Nothing to check</h1>
-        <p className="mt-4 max-w-[52ch] text-lg text-soft">
-          Every line in your documents was read clearly or has been checked. Lines the reader is unsure
-          about will wait here.
-        </p>
+        <h1 className="heading text-[clamp(3.5rem,10vw,8rem)]">{t.review.emptyTitle}</h1>
+        <p className="mt-4 max-w-[52ch] text-lg text-soft">{t.review.emptyText}</p>
         <Link to="/workspace" className="btn btn-solid mt-6 text-lg">
-          Go to documents
+          {t.review.goToDocuments}
         </Link>
       </div>
     );
@@ -92,7 +91,7 @@ export function ReviewPage() {
     try {
       await apiClient.checkLine(line.lineId, text);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to save the line. Try again.');
+      setError(errorText(err, (t) => t.review.saveFailed));
       // A line that no longer exists has nothing left to check.
       if (!(err instanceof ApiError && err.status === 404)) {
         setSaving(false);
@@ -128,17 +127,12 @@ export function ReviewPage() {
   return (
     <div className="mx-auto w-full max-w-[1500px] px-4 pt-4 pb-16 sm:px-8">
       <header className="flex flex-wrap items-end gap-x-8 gap-y-2">
-        <h1 className="heading text-[clamp(3rem,8vw,6.5rem)]">
-          {remaining} {remaining === 1 ? 'line' : 'lines'} to check
-        </h1>
-        <p className="max-w-[44ch] pb-2 text-soft">
-          The reader was unsure about these, the least sure first. Compare each with the scan and fix what is
-          wrong.
-        </p>
+        <h1 className="heading text-[clamp(3rem,8vw,6.5rem)]">{t.review.title(remaining)}</h1>
+        <p className="max-w-[44ch] pb-2 text-soft">{t.review.intro}</p>
       </header>
 
       <div className="mt-6 grid border-2 border-ink lg:grid-cols-[1.6fr_1fr]">
-        <section aria-label="Current line" className="flex min-w-0 flex-col lg:border-r-2 lg:border-ink">
+        <section aria-label={t.review.currentLine} className="flex min-w-0 flex-col lg:border-r-2 lg:border-ink">
           <div className="h-[clamp(9rem,28vh,18rem)] bg-table p-4 sm:p-6">
             <ScanCrop line={line} accessToken={accessToken} />
           </div>
@@ -154,7 +148,7 @@ export function ReviewPage() {
               <input
                 ref={inputRef}
                 type="text"
-                aria-label="Text of the line"
+                aria-label={t.review.lineText}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -167,7 +161,9 @@ export function ReviewPage() {
               <Confidence value={line.confidence} good={REVIEW_THRESHOLD} />
             </div>
             {text !== line.text && (
-              <p className="mt-2 font-mono text-sm break-words text-soft">Read as: {line.text}</p>
+              <p className="mt-2 font-mono text-sm break-words text-soft">
+                {t.review.readAs} {line.text}
+              </p>
             )}
 
             <p className="mt-3 text-soft">
@@ -177,7 +173,7 @@ export function ReviewPage() {
               >
                 {line.documentName}
               </Link>
-              , page {line.pageNumber}, in {line.folderName}
+              {t.review.where(line.pageNumber, line.folderName)}
             </p>
 
             {error && (
@@ -188,21 +184,24 @@ export function ReviewPage() {
 
             <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
               <button type="submit" disabled={saving} className="btn btn-solid text-lg">
-                {text === line.text ? 'It is correct' : 'Save correction'}
+                {text === line.text ? t.review.correct : t.review.saveCorrection}
               </button>
               <button type="button" disabled={saving} onClick={() => move(1)} className="btn text-lg">
-                Skip
+                {t.review.skip}
               </button>
               <p className="hidden text-sm text-soft [@media(pointer:fine)]:block">
-                Enter confirms, <span aria-label="arrow down">↓</span> skips,{' '}
-                <span aria-label="arrow up">↑</span> goes back.
+                {t.review.keys[0]}
+                <span aria-label={t.review.arrowDown}>↓</span>
+                {t.review.keys[1]}
+                <span aria-label={t.review.arrowUp}>↑</span>
+                {t.review.keys[2]}
               </p>
             </div>
           </form>
         </section>
 
         <ol
-          aria-label="Lines to check"
+          aria-label={t.review.list}
           className="hidden max-h-[calc(100dvh-17rem)] min-h-96 overflow-y-auto bg-sheet lg:block"
         >
           {queue.lines.map((item, i) => {
@@ -227,7 +226,7 @@ export function ReviewPage() {
                     {texts[item.lineId] ?? item.text}
                   </span>
                   {isChecked ? (
-                    <span className="w-14 font-mono text-xs text-good">Checked</span>
+                    <span className="w-14 font-mono text-xs text-good">{t.review.checked}</span>
                   ) : (
                     <Confidence value={item.confidence} good={REVIEW_THRESHOLD} />
                   )}

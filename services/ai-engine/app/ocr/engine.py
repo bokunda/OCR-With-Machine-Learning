@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 _TESSERACT_LANG_HINTS = frozenset({"srp", "srp_latn", "multilingual"})
 
 
+# Text, confidence, left, top, right, bottom.
+_Word = tuple[str, float, int, int, int, int]
+
+
 def _sort_and_index(items: list[tuple[str, float, BoundingBox]]) -> list[OcrLineDto]:
     items.sort(key=lambda item: (round(item[2].y1, 2), item[2].x1))
     return [
@@ -29,6 +33,21 @@ def _sort_and_index(items: list[tuple[str, float, BoundingBox]]) -> list[OcrLine
         )
         for idx, (text, conf, bbox) in enumerate(items)
     ]
+
+
+def _split_at_wide_gaps(words: list[_Word]) -> list[list[_Word]]:
+    """
+    Tesseract reads straight across columns and table cells. A gap much wider than a space starts a new line, which is
+    also how RapidOCR reports them.
+    """
+    words = sorted(words, key=lambda word: word[2])
+    widest_space = 1.5 * float(np.median([bottom - top for *_, top, _, bottom in words]))
+    parts = [[words[0]]]
+    for word in words[1:]:
+        if word[2] - max(previous[4] for previous in parts[-1]) > widest_space:
+            parts.append([])
+        parts[-1].append(word)
+    return parts
 
 
 class OcrEngine:
@@ -50,7 +69,7 @@ class OcrEngine:
         rgb = cv2.cvtColor(processed_img, cv2.COLOR_BGR2RGB)
         data = pytesseract.image_to_data(rgb, lang="srp+srp_latn+eng", output_type=Output.DICT)
 
-        grouped: dict[tuple[int, int, int], list[tuple[str, float, int, int, int, int]]] = {}
+        grouped: dict[tuple[int, int, int], list[_Word]] = {}
         n_rows = len(data.get("text", []))
         for i in range(n_rows):
             word = str(data["text"][i]).strip()
@@ -75,7 +94,7 @@ class OcrEngine:
             grouped.setdefault(key, []).append((word, conf, left, top, right, bottom))
 
         raw_lines: list[tuple[str, float, BoundingBox]] = []
-        for words in grouped.values():
+        for words in (part for row in grouped.values() for part in _split_at_wide_gaps(row)):
             line_text = " ".join(entry[0] for entry in words)
             confidence = (sum(entry[1] for entry in words) / len(words)) / 100.0
             weakest_word = min(entry[1] for entry in words) / 100.0

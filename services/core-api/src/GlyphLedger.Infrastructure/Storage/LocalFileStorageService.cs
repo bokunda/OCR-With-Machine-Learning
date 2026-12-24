@@ -1,3 +1,4 @@
+using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -27,7 +28,7 @@ public sealed class LocalFileStorageService : IFileStorageService
 
     public bool HasFiles => Directory.Exists(_rootPath) && Directory.EnumerateFileSystemEntries(_rootPath).Any();
 
-    public (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
+    public (bool IsValid, ApiError? Error, string DetectedMimeType) ValidateUpload(
         string fileName,
         string? contentType,
         long length,

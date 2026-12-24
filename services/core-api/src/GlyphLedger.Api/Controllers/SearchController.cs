@@ -1,3 +1,4 @@
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Application.DTOs;
 using GlyphLedger.Application.Interfaces;
 using GlyphLedger.Infrastructure.Persistence;
@@ -16,12 +17,13 @@ public sealed class SearchController(GlyphLedgerDbContext db, IDocumentLockTrack
     private const int MaxDocumentsByName = 50;
 
     [HttpGet]
+    [AllowApiKey]
     public async Task<ActionResult<IReadOnlyList<SearchResultDto>>> Search([FromQuery] string? q, CancellationToken ct)
     {
         var query = SearchNormalizer.Normalize(q);
         if (query.Length is < MinQueryLength or > MaxQueryLength)
         {
-            return BadRequest(new { message = $"Type at least {MinQueryLength} characters to search." });
+            return BadRequest(ApiErrors.SearchTooShort(MinQueryLength));
         }
 
         var lines = await Db.OcrLines

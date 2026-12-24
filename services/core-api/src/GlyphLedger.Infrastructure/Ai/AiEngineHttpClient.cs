@@ -26,6 +26,7 @@ public sealed class AiEngineHttpClient(
         Stream fileStream,
         string fileName,
         string languageHint,
+        DocumentCategory? confirmedType,
         CancellationToken ct)
     {
         if (fileStream.CanSeek)
@@ -38,6 +39,10 @@ public sealed class AiEngineHttpClient(
         fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         form.Add(fileContent, "file", fileName);
         form.Add(new StringContent(string.IsNullOrWhiteSpace(languageHint) ? "auto" : languageHint), "language_hint");
+        if (confirmedType is { } category)
+        {
+            form.Add(new StringContent(category.ToString()), "category");
+        }
 
         var payload = await SendAsync<WireAnalyzeResponse>(
             () => httpClient.PostAsync("v1/analyze", form, ct),
@@ -56,7 +61,10 @@ public sealed class AiEngineHttpClient(
                     Text: l.Text,
                     Confidence: l.Confidence,
                     Bbox: ToBoundingBox(l.Bbox))).ToList(),
-                Faces: p.Faces.Select(ToBoundingBox).ToList())).ToList(),
+                Faces: p.Faces.Select(ToBoundingBox).ToList(),
+                Codes: p.Codes?.Select(c => new AiCodeResult(
+                    c.Format, c.Text, c.Kind, c.Fields, c.Problems, ToBoundingBox(c.Bbox))).ToList(),
+                Tables: p.Tables?.Select(t => new DocumentTableDto(ToBoundingBox(t.Bbox), t.Rows)).ToList())).ToList(),
             FullText: payload.FullText,
             HasFace: payload.HasFace,
             FaceCount: payload.FaceCount,
@@ -67,15 +75,19 @@ public sealed class AiEngineHttpClient(
             OcrEngineUsed: payload.OcrEngineUsed);
     }
 
-    public async Task<AiClassifyResult> ClassifyTextAsync(
-        string fullText,
-        IReadOnlyList<string> lines,
-        bool hasFace,
-        CancellationToken ct)
+    public async Task<AiClassifyResult> ClassifyTextAsync(AiClassifyRequest request, CancellationToken ct)
     {
-        var request = new WireClassifyRequest(fullText, lines, hasFace);
+        var lines = request.Pages.SelectMany(p => p.Lines.Select(l => l.Text)).ToList();
+        var wireRequest = new WireClassifyRequest(
+            string.Join("\n", lines),
+            lines,
+            request.HasFace,
+            ToWirePages(request.Pages),
+            request.Codes.Select(c => new WireCode(
+                c.Format, c.Text, c.Kind, c.Fields, [.. c.Problems], ToWire(c.Box))).ToList(),
+            request.ConfirmedType?.ToString());
         var payload = await SendAsync<WireClassifyResponse>(
-            () => httpClient.PostAsJsonAsync("v1/classify", request, WireJsonOptions, ct),
+            () => httpClient.PostAsJsonAsync("v1/classify", wireRequest, WireJsonOptions, ct),
             "POST v1/classify",
             ct);
 
@@ -84,6 +96,38 @@ public sealed class AiEngineHttpClient(
             ExtractedFields: payload.ExtractedFields.ValueKind == JsonValueKind.Undefined
                 ? JsonSerializer.SerializeToElement(new { })
                 : payload.ExtractedFields);
+    }
+
+    public async Task<byte[]> BuildSearchablePdfAsync(
+        Stream fileStream,
+        string fileName,
+        IReadOnlyList<DocumentPageDto> pages,
+        CancellationToken ct)
+    {
+        using var form = new MultipartFormDataContent();
+        using var fileContent = new StreamContent(new NonClosingStream(fileStream));
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(fileContent, "file", fileName);
+        form.Add(JsonContent.Create(ToWirePages(pages), options: WireJsonOptions), "pages", "pages.json");
+
+        return await SendAsync(
+            () => httpClient.PostAsync("v1/searchable-pdf", form, ct),
+            content => content.ReadAsByteArrayAsync(ct),
+            "POST v1/searchable-pdf",
+            ct);
+    }
+
+    public async Task<double[][]?> FindPageCornersAsync(Stream photo, CancellationToken ct)
+    {
+        using var form = new MultipartFormDataContent();
+        using var fileContent = new StreamContent(new NonClosingStream(photo));
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(fileContent, "file", "photo.jpg");
+        var payload = await SendAsync<WirePageCorners>(
+            () => httpClient.PostAsync("v1/page-corners", form, ct),
+            "POST v1/page-corners",
+            ct);
+        return payload.Corners;
     }
 
     public async Task<ActiveLearningResultDto> AddActiveLearningSampleAsync(
@@ -139,19 +183,27 @@ public sealed class AiEngineHttpClient(
     /// Sends a request and reads its payload, surfacing timeouts and malformed payloads as
     /// <see cref="HttpRequestException"/> so callers handle every AI engine failure the same way.
     /// </summary>
+    private Task<T> SendAsync<T>(Func<Task<HttpResponseMessage>> send, string operation, CancellationToken ct)
+        where T : class =>
+        SendAsync(
+            send,
+            async content => await content.ReadFromJsonAsync<T>(WireJsonOptions, ct)
+                ?? throw new HttpRequestException($"AI engine returned an empty response for {operation}."),
+            operation,
+            ct);
+
     private async Task<T> SendAsync<T>(
         Func<Task<HttpResponseMessage>> send,
+        Func<HttpContent, Task<T>> read,
         string operation,
         CancellationToken ct)
-        where T : class
     {
         try
         {
             using var response = await send();
             await EnsureSuccessAsync(response, operation, ct);
 
-            return await response.Content.ReadFromJsonAsync<T>(WireJsonOptions, ct)
-                ?? throw new HttpRequestException($"AI engine returned an empty response for {operation}.");
+            return await read(response.Content);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
@@ -177,6 +229,14 @@ public sealed class AiEngineHttpClient(
             inner: null,
             statusCode: response.StatusCode);
     }
+
+    private static List<WireTextPage> ToWirePages(IEnumerable<DocumentPageDto> pages) => pages
+        .Select(p => new WireTextPage(
+            p.PageNumber,
+            p.Lines.Select(l => new WireTextLine(l.Text, new WireBoundingBox(l.X1, l.Y1, l.X2, l.Y2))).ToList()))
+        .ToList();
+
+    private static WireBoundingBox ToWire(BoundingBoxDto b) => new(b.X1, b.Y1, b.X2, b.Y2);
 
     private static BoundingBoxDto ToBoundingBox(WireBoundingBox b) => new(b.X1, b.Y1, b.X2, b.Y2);
 
@@ -229,6 +289,14 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("x2")] double X2,
         [property: JsonPropertyName("y2")] double Y2);
 
+    private sealed record WireTextLine(
+        [property: JsonPropertyName("text")] string Text,
+        [property: JsonPropertyName("bbox")] WireBoundingBox Bbox);
+
+    private sealed record WireTextPage(
+        [property: JsonPropertyName("page_number")] int PageNumber,
+        [property: JsonPropertyName("lines")] List<WireTextLine> Lines);
+
     private sealed record WireExplainability(
         [property: JsonPropertyName("top_tokens")] List<string> TopTokens,
         [property: JsonPropertyName("signals")] List<string> Signals);
@@ -252,7 +320,23 @@ public sealed class AiEngineHttpClient(
         [property: JsonPropertyName("height")] int Height,
         [property: JsonPropertyName("rendered_png_base64")] string? RenderedPngBase64,
         [property: JsonPropertyName("lines")] List<WireOcrLine> Lines,
-        [property: JsonPropertyName("faces")] List<WireBoundingBox> Faces);
+        [property: JsonPropertyName("faces")] List<WireBoundingBox> Faces,
+        [property: JsonPropertyName("codes")] List<WireCode>? Codes,
+        [property: JsonPropertyName("tables")] List<WireTable>? Tables);
+
+    private sealed record WirePageCorners([property: JsonPropertyName("corners")] double[][]? Corners);
+
+    private sealed record WireTable(
+        [property: JsonPropertyName("bbox")] WireBoundingBox Bbox,
+        [property: JsonPropertyName("rows")] List<List<List<int>>> Rows);
+
+    private sealed record WireCode(
+        [property: JsonPropertyName("format")] string Format,
+        [property: JsonPropertyName("text")] string Text,
+        [property: JsonPropertyName("kind")] string Kind,
+        [property: JsonPropertyName("fields")] Dictionary<string, string> Fields,
+        [property: JsonPropertyName("problems")] List<string> Problems,
+        [property: JsonPropertyName("bbox")] WireBoundingBox Bbox);
 
     private sealed record WireAnalyzeResponse(
         [property: JsonPropertyName("page_count")] int PageCount,
@@ -267,7 +351,10 @@ public sealed class AiEngineHttpClient(
     private sealed record WireClassifyRequest(
         [property: JsonPropertyName("text")] string Text,
         [property: JsonPropertyName("lines")] IReadOnlyList<string> Lines,
-        [property: JsonPropertyName("has_face")] bool HasFace);
+        [property: JsonPropertyName("has_face")] bool HasFace,
+        [property: JsonPropertyName("pages")] List<WireTextPage> Pages,
+        [property: JsonPropertyName("codes")] List<WireCode> Codes,
+        [property: JsonPropertyName("category")] string? Category);
 
     private sealed record WireClassifyResponse(
         [property: JsonPropertyName("classification")] WireClassification Classification,

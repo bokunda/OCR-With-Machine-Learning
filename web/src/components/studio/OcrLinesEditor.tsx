@@ -1,6 +1,7 @@
 import { Lock } from 'lucide-react';
 import { Confidence, REVIEW_THRESHOLD } from '../common/CategoryBadge';
 import type { OcrLineItemDto } from '../../types/api';
+import { useT } from '../../i18n';
 
 interface OcrLinesEditorProps {
   lines: OcrLineItemDto[];
@@ -29,18 +30,20 @@ export function OcrLinesEditor({
   saving = false,
   hasUnsavedChanges = false,
 }: OcrLinesEditorProps) {
+  const t = useT();
   return (
     <div>
       {lockedByOtherUsername && (
         <p className="notice border-fair">
           <Lock className="mr-1.5 mb-0.5 inline h-4 w-4" />
-          <strong>{`Locked by ${lockedByOtherUsername}`}</strong>. You can edit once they finish.
+          <strong>{t.lines.locked(lockedByOtherUsername)}</strong>
+          {t.lines.lockedHint}
         </p>
       )}
 
       <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-rule bg-sheet px-4 py-2.5 sm:px-6">
         <p className="text-sm text-soft">
-          {hasUnsavedChanges ? 'You have unsaved corrections.' : 'Click any line to correct it.'}
+          {hasUnsavedChanges ? t.lines.unsaved : t.lines.clickToCorrect}
         </p>
         {onSave && (
           <button
@@ -49,13 +52,13 @@ export function OcrLinesEditor({
             disabled={disabled || saving}
             className={hasUnsavedChanges ? 'btn btn-solid' : 'btn'}
           >
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? t.common.saving : t.lines.save}
           </button>
         )}
       </div>
 
       {lines.length === 0 ? (
-        <p className="px-6 py-10 text-soft">No text was found on this page.</p>
+        <p className="px-6 py-10 text-soft">{t.lines.none}</p>
       ) : (
         <ol>
           {lines.map((line) => {
@@ -77,7 +80,7 @@ export function OcrLinesEditor({
                   <input
                     id={`ocr-line-${line.lineIndex}`}
                     type="text"
-                    aria-label={`OCR line ${line.lineIndex + 1}`}
+                    aria-label={t.lines.line(line.lineIndex + 1)}
                     value={editedTexts[line.id] ?? line.text}
                     disabled={disabled}
                     onChange={(e) => onChangeLine(line.id, e.target.value)}
@@ -87,12 +90,12 @@ export function OcrLinesEditor({
                   />
                   {wasCorrected && (
                     <p className="px-4 pb-2 font-mono text-xs break-words text-soft">
-                      Read as: {line.originalText || 'nothing'}
+                      {t.review.readAs} {line.originalText || t.lines.nothing}
                     </p>
                   )}
                 </div>
                 {line.isReviewed ? (
-                  <span className="w-14 font-mono text-xs text-good">Checked</span>
+                  <span className="w-14 font-mono text-xs text-good">{t.review.checked}</span>
                 ) : (
                   <Confidence value={line.confidence} good={REVIEW_THRESHOLD} />
                 )}

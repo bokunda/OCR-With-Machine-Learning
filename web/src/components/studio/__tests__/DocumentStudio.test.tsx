@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { InteractivePageCanvas } from '../InteractivePageCanvas';
 import { OcrLinesEditor } from '../OcrLinesEditor';
 import { ExtractedFieldsPanel } from '../ExtractedFieldsPanel';
+import { CodesPanel } from '../CodesPanel';
+import { TablesPanel } from '../TablesPanel';
 import { ClassificationCard } from '../ClassificationCard';
 import type { DocumentPageDto, OcrLineItemDto } from '../../../types/api';
 
@@ -42,6 +44,7 @@ const samplePage: DocumentPageDto = {
   height: 1400,
   imageUrl: '/api/documents/doc-1/pages/1/image',
   faceBoxes: [{ x1: 0.05, y1: 0.2, x2: 0.3, y2: 0.55 }],
+  tables: [],
   lines: sampleLines,
 };
 
@@ -125,6 +128,7 @@ describe('Document Studio interactive components', () => {
     const onSaveField = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     render(
       <ExtractedFieldsPanel
+        customFields={[{ id: 'c1', name: 'Rent', type: 'Number', value: '1234.50', isCorrected: false }]}
         extractedFields={{ full_name: 'Jhon', id_number: '1', dates_found: ['2020-01-01'] }}
         correctedFields={['id_number']}
         disabled={false}
@@ -156,6 +160,51 @@ describe('Document Studio interactive components', () => {
 
     const saveButton = screen.getByRole('button', { name: /save changes/i });
     expect(saveButton).toBeDisabled();
+  });
+
+  it('shows tables with corrected text and leads from a cell to its line', () => {
+    const onSelectLine = vi.fn();
+    const [first, second] = samplePage.lines;
+    const table = { box: samplePage.faceBoxes[0], rows: [[[first.lineIndex], [second.lineIndex]], [[], []]] };
+    render(
+      <TablesPanel
+        pages={[{ ...samplePage, tables: [table] }]}
+        editedTexts={{ [first.id]: 'Corrected' }}
+        currentPage={1}
+        onHoverLine={vi.fn()}
+        onSelectLine={onSelectLine}
+        onDownload={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByRole('cell')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Corrected' }));
+    expect(onSelectLine).toHaveBeenCalledWith(1, first.lineIndex);
+  });
+
+  it('explains codes and links only to web addresses', () => {
+    const box = { x1: 0, y1: 0, x2: 0.1, y2: 0.1 };
+    const code = { pageNumber: 1, format: 'QR Code', fields: {}, problems: [], box };
+    render(
+      <CodesPanel
+        codes={[
+          {
+            ...code,
+            kind: 'payment',
+            text: 'K:PR',
+            fields: { account: '160-123456-54', amount: '1234.50', currency: 'RSD' },
+            problems: ['account'],
+          },
+          { ...code, kind: 'fiscal_receipt', text: 'https://suf.purs.gov.rs/v/?vl=abc' },
+          { ...code, kind: 'link', text: 'javascript:alert(1)' },
+        ]}
+      />,
+    );
+    expect(screen.getByText('160-123456-54')).toHaveTextContent('The check digits do not add up.');
+    expect(screen.getByText(/RSD$/)).toHaveTextContent('1,234.50 RSD');
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://suf.purs.gov.rs/v/?vl=abc');
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('renders ClassificationCard probabilities, explainability signals/tokens, and fires onConfirmType', async () => {

@@ -297,6 +297,10 @@ public class AuthAndFoldersTests
         // Delete missing folder -> 404 Not Found
         var delMissingResp = await client.DeleteAsync($"/api/folders/{created.Id}");
         Assert.Equal(HttpStatusCode.NotFound, delMissingResp.StatusCode);
+
+        // A name in Cyrillic only is as good as any other.
+        var cyrillic = await client.PostAsJsonAsync("/api/folders", new CreateFolderRequest("Рачуни"));
+        Assert.Equal("racuni", (await cyrillic.Content.ReadFromJsonAsync<FolderDto>(JsonOptions))!.Slug);
     }
 
     [Fact]
@@ -478,7 +482,7 @@ public class AuthAndFoldersTests
 
         public void SetServices(IServiceProvider services) => _services = services;
 
-        public (bool IsValid, string? Error, string DetectedMimeType) ValidateUpload(
+        public (bool IsValid, ApiError? Error, string DetectedMimeType) ValidateUpload(
             string fileName, string? contentType, long length, Stream headerStream) =>
             throw new NotImplementedException();
 

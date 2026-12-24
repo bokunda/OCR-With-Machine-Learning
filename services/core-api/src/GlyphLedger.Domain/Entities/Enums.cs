@@ -5,7 +5,8 @@ public enum DocumentCategory
     Unknown = 0,
     IdCard = 1,
     Document = 2,
-    Form = 3
+    Form = 3,
+    Invoice = 4
 }
 
 public enum DocumentStatus

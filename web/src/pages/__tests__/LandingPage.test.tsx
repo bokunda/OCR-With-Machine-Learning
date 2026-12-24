@@ -11,20 +11,27 @@ afterEach(() => {
 });
 
 describe('landing page', () => {
-  it('is complete in the HTML that search engines get, and the app takes it over unchanged', async () => {
-    const container = document.createElement('div');
-    container.innerHTML = renderLanding();
-    const heading = container.querySelector('h1');
-    expect(heading).toHaveTextContent('OCR that marks every doubt');
-    container.querySelectorAll('img').forEach((img) => expect(img.alt).not.toBe(''));
+  it.each([
+    ['en', '/', 'OCR that marks every doubt'],
+    ['sr', '/sr/', 'OCR koji označi svaku sumnju'],
+  ] as const)(
+    'is complete in the HTML that search engines get, and the app takes it over unchanged (%s)',
+    async (language, path, title) => {
+      window.history.replaceState(null, '', path);
+      const container = document.createElement('div');
+      container.innerHTML = renderLanding(language);
+      const heading = container.querySelector('h1');
+      expect(heading).toHaveTextContent(title);
+      container.querySelectorAll('img').forEach((img) => expect(img.alt).not.toBe(''));
 
-    const onRecoverableError = vi.fn();
-    await act(async () => {
-      hydrateRoot(container, <App />, { onRecoverableError });
-    });
-    expect(onRecoverableError).not.toHaveBeenCalled();
-    expect(container.querySelector('h1')).toBe(heading);
-  });
+      const onRecoverableError = vi.fn();
+      await act(async () => {
+        hydrateRoot(container, <App />, { onRecoverableError });
+      });
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(container.querySelector('h1')).toBe(heading);
+    },
+  );
 
   it('sends signed-in people to the app', () => {
     localStorage.setItem(
@@ -36,7 +43,10 @@ describe('landing page', () => {
         user: { id: '1', username: 'demo', firstName: 'Demo', lastName: 'Reviewer' },
       }),
     );
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
     render(<App />);
     expect(window.location.pathname).toBe('/review');
     expect(screen.queryByText('OCR that marks every doubt')).toBeNull();

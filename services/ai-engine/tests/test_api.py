@@ -205,6 +205,24 @@ def test_classify_active_learning_train_and_metrics_endpoints(client: TestClient
     assert "https" not in kv_keys
     assert "Website" in kv_keys
 
+    # A confirmed type decides which fields are read, and places tell columns apart.
+    def placed(text: str, x: float, y: float) -> dict:
+        return {"text": text, "bbox": {"x1": x, "y1": y, "x2": x + 0.2, "y2": y + 0.02}}
+
+    invoice_lines = [placed("Datum izdavanja:", 0.1, 0.1), placed("Rok plaćanja:", 0.5, 0.1)]
+    invoice_lines += [placed("01.02.2026.", 0.1, 0.125), placed("15.02.2026.", 0.5, 0.125)]
+    invoice_resp = client.post(
+        "/v1/classify",
+        json={
+            "text": "\n".join(line["text"] for line in invoice_lines),
+            "pages": [{"page_number": 1, "lines": invoice_lines}],
+            "category": "Invoice",
+        },
+    )
+    invoice_fields = invoice_resp.json()["extracted_fields"]
+    assert (invoice_fields["issue_date"], invoice_fields["due_date"]) == ("2026-02-01", "2026-02-15")
+    assert client.post("/v1/classify", json={"text": "x", "category": "Unknown"}).status_code == 422
+
     # /v1/active-learning/samples (accept + deduplicate)
     sample_payload = {
         "text": "Official identity card republic austria surname mustermann given name max dob 01.02.1985",
@@ -232,7 +250,7 @@ def test_classify_active_learning_train_and_metrics_endpoints(client: TestClient
     assert train_resp.status_code == 200
     train_data = train_resp.json()
     assert train_data["model_version"] == "v2"
-    assert train_data["total_samples"] == 446
+    assert train_data["total_samples"] == 512
     assert train_data["active_learning_samples"] == 1
     assert len(train_data["history"]) == 2
 
@@ -242,7 +260,7 @@ def test_classify_active_learning_train_and_metrics_endpoints(client: TestClient
     metrics_data = metrics_resp.json()
     assert metrics_data["model_version"] == "v2"
     assert metrics_data["macro_f1"] >= 0.85
-    assert len(metrics_data["confusion_matrix"]) == 3
+    assert len(metrics_data["confusion_matrix"]) == 4
 
 
 def test_active_learning_samples_can_be_removed_by_source(client: TestClient):
@@ -253,3 +271,17 @@ def test_active_learning_samples_can_be_removed_by_source(client: TestClient):
     assert response.status_code == 200
     assert response.json()["active_learning_samples"] == 0
     assert client.delete("/v1/active-learning/samples").status_code == 422
+
+
+def test_page_corners_endpoint(client: TestClient):
+    photo = Image.new("RGB", (600, 800), (40, 40, 40))
+    photo.paste((240, 240, 240), (60, 80, 540, 720))
+    buffer = BytesIO()
+    photo.save(buffer, format="JPEG")
+    response = client.post("/v1/page-corners", files={"file": ("photo.jpg", buffer.getvalue(), "image/jpeg")})
+    assert response.status_code == 200
+    corners = response.json()["corners"]
+    assert corners[0] == pytest.approx([0.1, 0.1], abs=0.02)
+    assert corners[2] == pytest.approx([0.9, 0.9], abs=0.02)
+
+    assert client.post("/v1/page-corners", files={"file": ("a.pdf", _make_2_page_pdf())}).status_code == 400

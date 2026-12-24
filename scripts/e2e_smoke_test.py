@@ -13,10 +13,12 @@ then verifies the complete user & ML workflow across both services:
      enforcement, and lock release (`POST /unlock`)
   5. Active Learning confirmation (`POST /confirm-type`), SHA-256 duplicate rejection
      (`deduplicated == True`), explicit model retraining (`POST /api/ml/retrain` -> `v2`),
-     and ML evaluation metrics (`macroF1 >= 0.85`, `3x3` confusion matrix)
+     and ML evaluation metrics (`macroF1 >= 0.85`, `4x4` confusion matrix)
   6. Markdown document export (`GET /api/documents/{id}/export?format=md`)
   7. Private folders, sharing, and the review queue with measured reading accuracy
   8. Search across documents in either script, corrected fields, and folder export to CSV and Excel
+  9. A Serbian invoice: its type, fields, NBS IPS payment code, table in Excel, and a folder's own field
+ 10. An API key's reach and end, a webhook that must not lead inside, and page corners in a photo
 """
 
 from __future__ import annotations
@@ -32,11 +34,19 @@ import time
 from typing import Any
 
 import httpx
+import numpy as np
+import pymupdf
+import zxingcpp
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AI_ENGINE_DIR = REPO_ROOT / "services" / "ai-engine"
 CORE_API_CSPROJ = REPO_ROOT / "services" / "core-api" / "src" / "GlyphLedger.Api" / "GlyphLedger.Api.csproj"
 SAMPLE_DOCS_DIR = REPO_ROOT / "sample-documents"
+
+
+IPS_PAYMENT = (
+    "K:PR|V:01|C:1|R:160000000012345654|N:Primer Knjižara d.o.o.\r\nTestna 1\r\nBeograd|I:RSD12000,00|SF:189|S:Faktura 17/2026"
+)
 
 
 def find_free_port() -> int:
@@ -120,6 +130,43 @@ def wait_until_read(client: httpx.Client, headers: dict[str, str], document_id: 
     raise TimeoutError(f"Document {document_id} was not read in time")
 
 
+def make_serbian_invoice() -> bytes:
+    """An invoice between made-up companies, with a ruled table and a payment code, as a scan without text."""
+    with pymupdf.open() as source:
+        page = source.new_page()
+        writer, font = pymupdf.TextWriter(page.rect), pymupdf.Font("notos")
+        texts = [
+            (50, 60, "Primer Knjižara d.o.o."), (50, 76, "Testna 1, 11000 Beograd"), (50, 92, "PIB: 100000008"),
+            (330, 60, "Kupac: Uzorak Šećerana d.o.o."), (330, 76, "Ogledna 2, 21000 Novi Sad"), (330, 92, "PIB: 100000016"),
+            (50, 140, "Faktura broj: 17/2026"), (50, 160, "Datum izdavanja: 03.02.2026."), (50, 176, "Rok plaćanja: 18.02.2026."),
+            (50, 192, "Ugovor broj: U-55/2025"),
+            (50, 330, "Osnovica: 10.000,00"), (50, 346, "PDV 20%: 2.000,00"), (50, 362, "Ukupno za uplatu: 12.000,00 RSD"),
+        ]
+        columns = [50, 250, 330, 430, 545]
+        rows = [
+            ["Naziv", "Količina", "Cena", "Iznos"],
+            ["Papir A4", "10", "400,00", "4.000,00"],
+            ["Toner crni", "2", "3.000,00", "6.000,00"],
+        ]
+        for i, row in enumerate(rows):
+            texts += [(columns[j] + 5, 234 + i * 22, text) for j, text in enumerate(row)]
+        for x, y, text in texts:
+            writer.append((x, y), text, font=font, fontsize=11)
+        writer.write_text(page)
+        for x in columns:
+            page.draw_line((x, 218), (x, 284))
+        for y in (218, 240, 262, 284):
+            page.draw_line((columns[0], y), (columns[-1], y))
+        code = np.array(zxingcpp.write_barcode(zxingcpp.BarcodeFormat.QRCode, IPS_PAYMENT, width=400, height=400))
+        image = pymupdf.Pixmap(pymupdf.csGRAY, code.shape[1], code.shape[0], code.tobytes(), False)
+        page.insert_image(pymupdf.Rect(400, 330, 545, 475), pixmap=image)
+        scan = page.get_pixmap(dpi=200).tobytes("png")
+    with pymupdf.open() as target:
+        page = target.new_page()
+        page.insert_image(page.rect, stream=scan)
+        return target.tobytes()
+
+
 def main() -> int:
     print("=== GlyphLedger Live End-to-End Integration Smoke Test ===")
 
@@ -145,7 +192,7 @@ def main() -> int:
         ai_base_url = f"http://127.0.0.1:{ai_port}"
         api_base_url = f"http://127.0.0.1:{api_port}"
 
-        print(f"[0/8] Building .NET 10 Core API before boot...")
+        print(f"[0/10] Building .NET 10 Core API before boot...")
         subprocess.run(
             ["dotnet", "build", str(CORE_API_CSPROJ), "-c", "Debug", "--nologo", "-v", "q"],
             cwd=str(REPO_ROOT),
@@ -160,7 +207,7 @@ def main() -> int:
             "AI_ENGINE_ACTIVE_LEARNING_PATH": str(active_learning_path),
             "PYTHONUNBUFFERED": "1",
         }
-        print(f"[0/8] Starting live Python ai-engine on {ai_base_url} ...")
+        print(f"[0/10] Starting live Python ai-engine on {ai_base_url} ...")
         ai_proc = subprocess.Popen(
             [
                 sys.executable,
@@ -198,7 +245,7 @@ def main() -> int:
             "DemoSeed__SampleDocumentsPath": str(SAMPLE_DOCS_DIR),
             "Jwt__SigningKey": "GlyphLedger-E2E-Live-Integration-Signing-Key-2026-Secure!",
         }
-        print(f"[0/8] Starting live .NET 10 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
+        print(f"[0/10] Starting live .NET 10 core-api on {api_base_url} (running DemoDataSeeder on 4 samples) ...")
         api_proc = subprocess.Popen(
             [
                 "dotnet",
@@ -218,7 +265,7 @@ def main() -> int:
 
         with httpx.Client(base_url=api_base_url, timeout=60.0) as client:
             # 1. Login with seeded demo user & inspect pre-seeded folder
-            print("[1/8] Verifying demo login and seeded 'Sample Documents' folder...")
+            print("[1/10] Verifying demo login and seeded 'Sample Documents' folder...")
             login_resp = client.post(
                 "/api/auth/login",
                 json={"usernameOrEmail": "demo@glyphledger.local", "password": "Demo1234!"},
@@ -249,7 +296,7 @@ def main() -> int:
             )
 
             # 2. Verify multimodal ID card analysis (face detection + IdCard + normalized boxes + page image)
-            print("[2/8] Verifying multimodal analysis on seeded id-driver-license.png...")
+            print("[2/10] Verifying multimodal analysis on seeded id-driver-license.png...")
             id_summary = next((d for d in seeded_docs if d["originalFileName"] == "id-driver-license.png"), None)
             assert id_summary is not None, "id-driver-license.png not found in seeded documents"
 
@@ -284,13 +331,21 @@ def main() -> int:
             )
 
             # 3. Upload a fresh document (`sample-documents/form-application.jpg`)
-            print("[3/8] Uploading fresh sample-documents/form-application.jpg via POST /api/documents...")
+            print("[3/10] Uploading fresh sample-documents/form-application.jpg via POST /api/documents...")
             form_sample_path = SAMPLE_DOCS_DIR / "form-application.jpg"
+            duplicate_resp = client.post(
+                "/api/documents",
+                headers=demo_headers,
+                data={"folderId": folder_id, "languageHint": "auto"},
+                files=[("files", ("copy.jpg", form_sample_path.read_bytes(), "image/jpeg"))],
+            )
+            assert duplicate_resp.status_code == 409, f"Expected a duplicate warning, got {duplicate_resp.status_code}"
+            assert duplicate_resp.json()["duplicate"]["fileName"] == "form-application.jpg", duplicate_resp.text
             with form_sample_path.open("rb") as f:
                 upload_resp = client.post(
                     "/api/documents",
                     headers=demo_headers,
-                    data={"folderId": folder_id, "languageHint": "auto"},
+                    data={"folderId": folder_id, "languageHint": "auto", "allowDuplicate": "true"},
                     files=[("files", ("form-application.jpg", f, "image/jpeg"))],
                 )
             assert upload_resp.status_code in (200, 201), (
@@ -311,7 +366,7 @@ def main() -> int:
             )
 
             # 4. Lock acquisition, line editing, second-user 409 lock conflict, and unlock
-            print("[4/8] Testing collaborative edit lock, line editing, and 2nd-user 409 Conflict...")
+            print("[4/10] Testing collaborative edit lock, line editing, and 2nd-user 409 Conflict...")
             lock_resp = client.post(f"/api/documents/{uploaded_id}/lock", headers=demo_headers)
             assert lock_resp.status_code == 200, f"Lock failed: {lock_resp.status_code} {lock_resp.text}"
             assert lock_resp.json()["isLocked"] is True
@@ -375,7 +430,7 @@ def main() -> int:
             print("      Lock acquired, line edit persisted & re-classified, 2nd user blocked with 409, lock released!")
 
             # 5. Active Learning confirmation, SHA-256 deduplication, model retrain, and metrics check
-            print("[5/8] Testing Active Learning confirmation, SHA-256 deduplication, retrain, and ML metrics...")
+            print("[5/10] Testing Active Learning confirmation, SHA-256 deduplication, retrain, and ML metrics...")
             metrics_before = client.get("/api/ml/metrics", headers=demo_headers).json()
             version_before = metrics_before["modelVersion"]
 
@@ -414,7 +469,7 @@ def main() -> int:
             metrics = metrics_resp.json()
             assert metrics["macroF1"] >= 0.85, f"Expected macroF1 >= 0.85, got {metrics['macroF1']}"
             cm = metrics["confusionMatrix"]
-            assert len(cm) == 3 and all(len(row) == 3 for row in cm), f"Expected 3x3 confusion matrix, got {cm}"
+            assert len(cm) == 4 and all(len(row) == 4 for row in cm), f"Expected 4x4 confusion matrix, got {cm}"
             assert metrics["activeLearningSamples"] == 1, (
                 f"Expected activeLearningSamples == 1, got {metrics['activeLearningSamples']}"
             )
@@ -424,7 +479,7 @@ def main() -> int:
             )
 
             # 6. Export Markdown
-            print("[6/8] Verifying Markdown document export (GET /api/documents/{id}/export?format=md)...")
+            print("[6/10] Verifying Markdown document export (GET /api/documents/{id}/export?format=md)...")
             export_resp = client.get(
                 f"/api/documents/{uploaded_id}/export",
                 params={"format": "md"},
@@ -437,8 +492,14 @@ def main() -> int:
             assert "[E2E Verified Form Token 2026]" in md_body
             print(f"      Markdown export verified ({len(md_body)} chars)!")
 
+            pdf_resp = client.get(f"/api/documents/{uploaded_id}/export", params={"format": "pdf"}, headers=demo_headers)
+            assert pdf_resp.status_code == 200, f"PDF export failed: {pdf_resp.status_code} {pdf_resp.text}"
+            with pymupdf.open(stream=pdf_resp.content, filetype="pdf") as pdf:
+                assert pdf[0].search_for("E2E Verified Form Token 2026"), "The corrected text is not in the PDF"
+            print(f"      Searchable PDF verified ({len(pdf_resp.content)} bytes)!")
+
             # 7. Review queue
-            print("[7/8] Checking the least certain line and measuring reading accuracy...")
+            print("[7/10] Checking the least certain line and measuring reading accuracy...")
             queue = client.get("/api/review", headers=demo_headers).json()
             assert queue["total"] > 0 and queue["lines"], "Expected unsure lines in the sample documents"
             confidences = [ln["confidence"] for ln in queue["lines"]]
@@ -456,7 +517,7 @@ def main() -> int:
             print(f"      '{worst['text']}' ({worst['confidence']:.2f}) corrected; accuracy so far: {accuracy}")
 
             # 8. Search, fields and folder export
-            print("[8/8] Searching in Cyrillic, correcting a field and exporting the folder...")
+            print("[8/10] Searching in Cyrillic, correcting a field and exporting the folder...")
             found = client.get("/api/search", headers=demo_headers, params={"q": "жута чаша шећера"}).json()
             assert [r["documentId"] for r in found] == [worst["documentId"]], found
             assert found[0]["matches"][0]["text"] == "Žuta čaša šećera"
@@ -476,7 +537,71 @@ def main() -> int:
             assert xlsx_resp.status_code == 200 and xlsx_resp.content[:2] == b"PK", "Excel export is not a workbook"
             print(f"      Search, field '{field}' and folder exports verified!")
 
-        print("\nALL 8 END-TO-END LIVE INTEGRATION CHECKS PASSED SUCCESSFULLY!")
+            # 9. Serbian paperwork
+            print("[9/10] Reading a Serbian invoice with a payment code and a table...")
+            invoice_resp = client.post(
+                "/api/documents",
+                headers=demo_headers,
+                data={"folderId": folder_id, "languageHint": "srp_latn"},
+                files=[("files", ("faktura.pdf", make_serbian_invoice(), "application/pdf"))],
+            )
+            assert invoice_resp.status_code == 201, invoice_resp.text
+            invoice = wait_until_read(client, demo_headers, invoice_resp.json()[0]["id"])
+            assert not invoice["hasFace"], "A QR code was taken for a face"
+            assert invoice["predictedType"] == "Invoice", (invoice["predictedType"], invoice["probabilities"])
+            expected = {
+                "invoice_number": "17/2026",
+                "issue_date": "2026-02-03",
+                "due_date": "2026-02-18",
+                "net_amount": "10000.00",
+                "vat_amount": "2000.00",
+                "total_amount": "12000.00",
+                "currency": "RSD",
+            }
+            read = {name: invoice["extractedFields"][name] for name in expected}
+            assert read == expected, read
+            assert [c["kind"] for c in invoice["codes"]] == ["payment"] and not invoice["codes"][0]["problems"]
+            tables = invoice["pages"][0]["tables"]
+            assert [(len(t["rows"]), len(t["rows"][0])) for t in tables] == [(3, 4)], tables
+            tables_resp = client.get(
+                f"/api/documents/{invoice['id']}/export", headers=demo_headers, params={"format": "xlsx"}
+            )
+            assert tables_resp.status_code == 200 and tables_resp.content[:2] == b"PK", tables_resp.text
+
+            field_resp = client.post(
+                f"/api/folders/{folder_id}/fields",
+                headers=demo_headers,
+                json={"name": "Ugovor", "labels": ["уговор број"], "type": "Text"},
+            )
+            assert field_resp.status_code == 200, field_resp.text
+            custom = client.get(f"/api/documents/{invoice['id']}", headers=demo_headers).json()["customFields"]
+            assert [(f["name"], f["value"]) for f in custom] == [("Ugovor", "U-55/2025")], custom
+            print(f"      Invoice verified: {read}, table 3x4, custom field {custom[0]['value']}")
+
+            # 10. API keys, webhooks and photos
+            print("[10/10] Checking what an API key can do, where a webhook can go, and page corners...")
+            assert client.post("/api/account/keys", headers=demo_headers, json={"name": "x"}).status_code == 403
+            created = client.post("/api/account/keys", headers=second_headers, json={"name": "E2E"}).json()
+            key_headers = {"X-Api-Key": created["key"]}
+            assert client.get(f"/api/documents/{invoice['id']}", headers=key_headers).status_code == 200
+            assert client.get("/api/account/keys", headers=key_headers).status_code == 401
+            assert client.delete(f"/api/account/keys/{created['details']['id']}", headers=second_headers).status_code == 204
+            assert client.get("/api/folders", headers=key_headers).status_code == 401
+
+            inside = client.post("/api/account/webhooks", headers=second_headers, json={"url": api_base_url})
+            assert inside.status_code == 400 and inside.json()["code"] == "webhook_url_invalid", inside.text
+
+            photo = np.full((800, 600, 3), 40, np.uint8)
+            photo[80:720, 60:540] = 240
+            jpeg = pymupdf.Pixmap(pymupdf.csRGB, 600, 800, photo.tobytes(), False).tobytes("jpeg")
+            corners_resp = client.post(
+                "/api/documents/page-corners", headers=second_headers, files={"file": ("photo.jpg", jpeg, "image/jpeg")}
+            )
+            corners = corners_resp.json()["corners"]
+            assert np.abs(np.array(corners) - [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]).max() < 0.02, corners
+            print("      API key, webhook address and page corners verified!")
+
+        print("\nALL 10 END-TO-END LIVE INTEGRATION CHECKS PASSED SUCCESSFULLY!")
         return 0
 
     finally:

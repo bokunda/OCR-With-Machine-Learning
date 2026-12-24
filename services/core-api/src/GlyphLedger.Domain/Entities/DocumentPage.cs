@@ -11,4 +11,7 @@ public class DocumentPage
     public int Width { get; set; }
     public int Height { get; set; }
     public string FaceBoxesJson { get; set; } = "[]";
+
+    /// <summary>Tables whose cells refer to the page's lines by index, so corrections show up in them.</summary>
+    public string TablesJson { get; set; } = "[]";
 }

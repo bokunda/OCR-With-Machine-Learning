@@ -1,5 +1,5 @@
-export type DocumentCategory = 'Unknown' | 'IdCard' | 'Document' | 'Form';
-export type ConfirmedDocumentCategory = 'IdCard' | 'Document' | 'Form';
+export type DocumentCategory = 'Unknown' | ConfirmedDocumentCategory;
+export type ConfirmedDocumentCategory = 'IdCard' | 'Document' | 'Form' | 'Invoice';
 export type DocumentStatus = 'Pending' | 'Processing' | 'Ready' | 'Failed';
 export type LanguageHint = 'auto' | 'eng' | 'srp_latn' | 'srp' | 'multilingual';
 
@@ -9,6 +9,8 @@ export interface UserDto {
   email: string;
   firstName: string;
   lastName: string;
+  /** Missing in sessions stored before the field existed. */
+  isDemo?: boolean;
 }
 
 export interface AuthResponse {
@@ -17,6 +19,16 @@ export interface AuthResponse {
   expiresAtUtc: string;
   user: UserDto;
 }
+
+/** Where a file that was uploaded again already is. */
+export interface DuplicateDocumentDto {
+  documentId: string;
+  fileName: string;
+  folderId: string;
+  folderName: string;
+}
+
+export type DocumentExportFormat = 'pdf' | 'txt' | 'md' | 'json' | 'xlsx';
 
 export interface LoginRequest {
   usernameOrEmail: string;
@@ -40,6 +52,25 @@ export interface FolderDto {
   createdAtUtc: string;
   isOwner: boolean;
   members: FolderMemberDto[];
+  customFields: CustomFieldDto[];
+}
+
+export type CustomFieldType = 'Text' | 'Number' | 'Date';
+
+/** A value the owner wants read from every document in the folder, and what it is called on paper. */
+export interface CustomFieldDto {
+  id: string;
+  name: string;
+  labels: string[];
+  type: CustomFieldType;
+}
+
+export interface CustomFieldValueDto {
+  id: string;
+  name: string;
+  type: CustomFieldType;
+  value: string | null;
+  isCorrected: boolean;
 }
 
 export interface FolderMemberDto {
@@ -74,13 +105,33 @@ export interface OcrLineItemDto {
   y2: number;
 }
 
+/** Rows of cells; a cell lists the index of every line of the page that is in it. */
+export interface DocumentTableDto {
+  box: BoundingBoxDto;
+  rows: number[][][];
+}
+
 export interface DocumentPageDto {
   pageNumber: number;
   width: number;
   height: number;
   imageUrl: string;
   faceBoxes: BoundingBoxDto[];
+  tables: DocumentTableDto[];
   lines: OcrLineItemDto[];
+}
+
+export type CodeKind = 'payment' | 'fiscal_receipt' | 'link' | 'text';
+
+export interface DocumentCodeDto {
+  pageNumber: number;
+  format: string;
+  text: string;
+  kind: CodeKind;
+  fields: Record<string, string>;
+  /** Names of the fields whose check digits do not add up. */
+  problems: string[];
+  box: BoundingBoxDto;
 }
 
 export interface DocumentSummaryDto {
@@ -133,6 +184,38 @@ export interface DocumentDetailDto {
   createdAtUtc: string;
   updatedAtUtc: string;
   pages: DocumentPageDto[];
+  codes: DocumentCodeDto[];
+  customFields: CustomFieldValueDto[];
+}
+
+export interface ApiKeyDto {
+  id: string;
+  name: string;
+  /** The first characters, to tell keys apart. */
+  prefix: string;
+  createdAtUtc: string;
+  lastUsedAtUtc: string | null;
+}
+
+export type WebhookError = 'blocked_address' | 'timeout' | 'connection' | 'status';
+
+export interface WebhookDeliveryDto {
+  id: string;
+  event: string;
+  status: 'Pending' | 'Delivered' | 'Failed';
+  attempts: number;
+  statusCode: number | null;
+  error: WebhookError | null;
+  createdAtUtc: string;
+  nextAttemptAtUtc: string | null;
+}
+
+export interface WebhookDto {
+  id: string;
+  url: string;
+  createdAtUtc: string;
+  /** The latest ones, newest first. */
+  deliveries: WebhookDeliveryDto[];
 }
 
 export interface UpdateLineItemDto {

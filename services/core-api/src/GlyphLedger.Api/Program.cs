@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Amazon.S3;
+using GlyphLedger.Api.Auth;
 using GlyphLedger.Api.Background;
 using GlyphLedger.Api.Hubs;
 using GlyphLedger.Api.RateLimiting;
@@ -14,6 +15,8 @@ using GlyphLedger.Infrastructure.Documents;
 using GlyphLedger.Infrastructure.Persistence;
 using GlyphLedger.Infrastructure.Seeding;
 using GlyphLedger.Infrastructure.Storage;
+using GlyphLedger.Infrastructure.Webhooks;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -95,6 +98,7 @@ builder.Services.AddOptions<StorageOptions>()
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
+builder.Services.AddScoped<SessionIssuer>();
 builder.Services.AddSingleton<LocalFileStorageService>();
 builder.Services.AddSingleton<IAmazonS3>(sp =>
     S3FileStorageService.CreateClient(sp.GetRequiredService<IOptions<StorageOptions>>().Value.S3));
@@ -111,6 +115,13 @@ builder.Services.AddScoped<DocumentTextService>();
 builder.Services.AddScoped<DemoDataSeeder>();
 builder.Services.AddHostedService<DocumentProcessingWorker>();
 builder.Services.AddHostedService<DemoResetWorker>();
+builder.Services.AddHostedService<ContentHashBackfillWorker>();
+builder.Services.AddSingleton<WebhookSignal>();
+builder.Services.AddHostedService<WebhookWorker>();
+// Without loggers, because people put tokens into webhook addresses.
+builder.Services.AddHttpClient<WebhookSender>(client => client.Timeout = WebhookSender.Timeout)
+    .ConfigurePrimaryHttpMessageHandler(() => WebhookSender.CreateHandler())
+    .RemoveAllLoggers();
 builder.Services.AddRequestLimits();
 
 // Behind nginx (and Caddy) every request comes from a private address; the visitor's own is in X-Forwarded-For.
@@ -134,7 +145,8 @@ builder.Services.AddHttpClient<IAiEngineClient, AiEngineHttpClient>((sp, client)
 });
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer();
+    .AddJwtBearer()
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.Scheme, null);
 
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<IOptions<JwtOptions>>((options, jwtOptionsAccessor) =>
@@ -201,8 +213,9 @@ app.UseForwardedHeaders();
 app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
-app.UseRateLimiter();
 app.UseAuthorization();
+// After authorization, which is where API keys are recognized: limits count per account.
+app.UseRateLimiter();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();

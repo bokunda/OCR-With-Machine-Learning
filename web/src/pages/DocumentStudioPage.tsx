@@ -5,21 +5,26 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client';
 import { categoryLabel } from '../components/common/CategoryBadge';
 import { ClassificationCard } from '../components/studio/ClassificationCard';
+import { CodesPanel } from '../components/studio/CodesPanel';
 import { ExtractedFieldsPanel } from '../components/studio/ExtractedFieldsPanel';
 import { InteractivePageCanvas } from '../components/studio/InteractivePageCanvas';
 import { OcrLinesEditor } from '../components/studio/OcrLinesEditor';
+import { TablesPanel } from '../components/studio/TablesPanel';
 import { useAuth } from '../context/AuthContext';
 import { useDocumentCollaboration } from '../hooks/useDocumentCollaboration';
 import type {
   ActiveLearningResultDto,
   ConfirmedDocumentCategory,
   DocumentDetailDto,
+  DocumentExportFormat,
   LanguageHint,
 } from '../types/api';
 import { isBeingRead, READING_POLL_MS } from './documentStatus';
 import { buildLineTextMap, mergeUnsavedEdits } from './documentEdits';
+import { errorText, useT } from '../i18n';
 
 export function DocumentStudioPage() {
+  const t = useT();
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const lineParam = searchParams.get('line'); // "page-index", from a search result or the review queue
@@ -34,7 +39,7 @@ export function DocumentStudioPage() {
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null);
   const [focusedLineIndex, setFocusedLineIndex] = useState<number | null>(null);
   const [editedTexts, setEditedTexts] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type'>('lines');
+  const [activeTab, setActiveTab] = useState<'lines' | 'fields' | 'type' | 'tables' | 'codes'>('lines');
 
   const [saving, setSaving] = useState(false);
   const [locking, setLocking] = useState(false);
@@ -96,7 +101,7 @@ export function DocumentStudioPage() {
         acquiredAtUtc: detail.lockAcquiredAtUtc,
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load document.');
+      setError(errorText(err, (t) => t.studio.loadFailed));
     } finally {
       setLoading(false);
     }
@@ -152,7 +157,7 @@ export function DocumentStudioPage() {
     isLocked && user?.id && effectiveLock?.lockedByUserId === user.id,
   );
   const lockedByOtherUsername =
-    isLocked && !isLockedByMe ? effectiveLock?.lockedByUsername || 'another user' : null;
+    isLocked && !isLockedByMe ? effectiveLock?.lockedByUsername || t.studio.someone : null;
   const isReadOnly = Boolean(lockedByOtherUsername) || beingRead;
 
   const activePage = useMemo(() => {
@@ -184,16 +189,16 @@ export function DocumentStudioPage() {
       if (state) {
         setLockState(state);
         if (state.isLocked && state.lockedByUserId !== user?.id) {
-          setError(`Document is currently locked by ${state.lockedByUsername ?? 'another user'}.`);
+          setError(t.studio.lockedBy(state.lockedByUsername ?? t.studio.someone));
         } else {
-          setBanner('This document is yours to edit for 15 minutes.');
+          setBanner(t.studio.reserved);
         }
       }
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
       }
-      setError(err instanceof ApiError ? err.message : 'Failed to acquire edit lock.');
+      setError(errorText(err, (t) => t.studio.lockFailed));
     } finally {
       setLocking(false);
     }
@@ -209,10 +214,10 @@ export function DocumentStudioPage() {
         : await apiClient.releaseLock(doc.id);
       if (state) {
         setLockState(state);
-        setBanner('Editing finished. Others can edit now.');
+        setBanner(t.studio.finished);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to release lock.');
+      setError(errorText(err, (t) => t.studio.unlockFailed));
     } finally {
       setLocking(false);
     }
@@ -238,12 +243,12 @@ export function DocumentStudioPage() {
     setBanner(null);
     try {
       await saveLinesInternal();
-      setBanner('Changes saved and the type checked again.');
+      setBanner(t.studio.saved);
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
       }
-      setError(err instanceof ApiError ? err.message : 'Failed to save OCR lines.');
+      setError(errorText(err, (t) => t.studio.saveFailed));
     } finally {
       setSaving(false);
     }
@@ -262,16 +267,12 @@ export function DocumentStudioPage() {
         ? await releaseLockViaHub()
         : await apiClient.releaseLock(doc.id);
       if (state) setLockState(state);
-      setBanner(
-        hasUnsavedChanges
-          ? 'Changes saved. Others can edit now.'
-          : 'Editing finished. Others can edit now.',
-      );
+      setBanner(hasUnsavedChanges ? t.studio.savedAndFinished : t.studio.finished);
     } catch (err) {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
       }
-      setError(err instanceof ApiError ? err.message : 'Failed to save and unlock.');
+      setError(errorText(err, (t) => t.studio.saveUnlockFailed));
     } finally {
       setSaving(false);
     }
@@ -281,7 +282,7 @@ export function DocumentStudioPage() {
     if (!doc) return;
     if (
       hasUnsavedChanges &&
-      !window.confirm('Reading again replaces every line and discards your unsaved changes. Continue?')
+      !window.confirm(t.studio.confirmReread)
     ) {
       return;
     }
@@ -296,7 +297,7 @@ export function DocumentStudioPage() {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
       }
-      setError(err instanceof ApiError ? err.message : 'Failed to reanalyze document.');
+      setError(errorText(err, (t) => t.studio.rereadFailed));
     } finally {
       setReanalyzing(false);
     }
@@ -319,7 +320,7 @@ export function DocumentStudioPage() {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
       }
-      setError(err instanceof ApiError ? err.message : 'Failed to confirm document type.');
+      setError(errorText(err, (t) => t.studio.confirmFailed));
     } finally {
       setConfirming(false);
     }
@@ -336,12 +337,12 @@ export function DocumentStudioPage() {
       if (err instanceof ApiError && err.lockState) {
         setLockState(err.lockState);
       }
-      setError(err instanceof ApiError ? err.message : 'Failed to save the field.');
+      setError(errorText(err, (t) => t.studio.fieldFailed));
       return false;
     }
   };
 
-  const handleExport = async (format: 'json' | 'md' | 'txt') => {
+  const handleExport = async (format: DocumentExportFormat) => {
     if (!doc) return;
     setExportMenuOpen(false);
     setError(null);
@@ -349,7 +350,7 @@ export function DocumentStudioPage() {
       const baseName = doc.originalFileName.replace(/\.[^.]+$/, '') || 'document';
       await apiClient.exportDocument(doc.id, format, baseName);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `Failed to export ${format.toUpperCase()}.`);
+      setError(errorText(err, (m) => m.studio.exportFailed(format.toUpperCase())));
     }
   };
 
@@ -357,7 +358,7 @@ export function DocumentStudioPage() {
     return (
       <p className="flex flex-1 items-center justify-center gap-2 text-lg text-soft">
         <Loader2 className="h-5 w-5 animate-spin" />
-        Opening the document…
+        {t.studio.opening}
       </p>
     );
   }
@@ -365,22 +366,37 @@ export function DocumentStudioPage() {
   if (!doc) {
     return (
       <div className="mx-auto w-full max-w-[1500px] px-4 py-16 sm:px-8">
-        <h1 className="heading text-6xl">This document can’t be opened</h1>
-        <p className="mt-3 text-lg text-poor">{error ?? 'It may have been deleted.'}</p>
+        <h1 className="heading text-6xl">{t.studio.cannotOpen}</h1>
+        <p className="mt-3 text-lg text-poor">{error ?? t.studio.maybeDeleted}</p>
         <Link to="/workspace" className="btn mt-6">
-          Back to documents
+          {t.studio.back}
         </Link>
       </div>
     );
   }
 
+  const openLine = (page: number, lineIndex: number) => {
+    flushSync(() => {
+      setCurrentPage(page);
+      setActiveTab('lines');
+    });
+    const input = document.getElementById(`ocr-line-${lineIndex}`);
+    input?.scrollIntoView({ block: 'center' });
+    input?.focus({ preventScroll: true });
+  };
+
   const otherViewers = viewers.filter((v) => v.userId !== user?.id);
   const connectionProblem = connectionStatus !== 'connected';
-  const tabs = [
-    { key: 'lines', label: 'Text', detail: String(activePage?.lines.length ?? 0) },
-    { key: 'fields', label: 'Fields', detail: String(Object.keys(doc.extractedFields ?? {}).length) },
-    { key: 'type', label: 'Type', detail: categoryLabel(doc.confirmedType ?? doc.predictedType) },
-  ] as const;
+  const tableCount = doc.pages.reduce((count, page) => count + page.tables.length, 0);
+  const tabs: { key: typeof activeTab; label: string; detail: string }[] = [
+    { key: 'lines', label: t.studio.tabs.lines, detail: String(activePage?.lines.length ?? 0) },
+    { key: 'fields', label: t.studio.tabs.fields, detail: String(doc.customFields.length + Object.keys(doc.extractedFields ?? {}).length) },
+    { key: 'type', label: t.studio.tabs.type, detail: categoryLabel(t, doc.confirmedType ?? doc.predictedType) },
+    ...(tableCount > 0 ? [{ key: 'tables' as const, label: t.studio.tabs.tables, detail: String(tableCount) }] : []),
+    ...(doc.codes.length > 0
+      ? [{ key: 'codes' as const, label: t.studio.tabs.codes, detail: String(doc.codes.length) }]
+      : []),
+  ];
 
   return (
     <div className="flex flex-1 flex-col lg:min-h-0">
@@ -391,18 +407,18 @@ export function DocumentStudioPage() {
             className="inline-flex items-center gap-1.5 text-soft hover:text-ink"
           >
             <ArrowLeft className="h-4 w-4" />
-            {doc.folderName || 'Documents'}
+            {doc.folderName || t.studio.documents}
           </Link>
           <h1 className="heading mt-1 text-[clamp(2rem,4.5vw,3.5rem)] break-all">{doc.originalFileName}</h1>
           <p className="mt-1 text-soft">
-            {beingRead && 'The text is being read. '}
+            {beingRead && `${t.studio.beingRead} `}
             {isLockedByMe
-              ? 'You are editing. Nobody else can change this document.'
+              ? t.studio.youEdit
               : lockedByOtherUsername
-                ? `${lockedByOtherUsername} is editing.`
-                : 'Nobody is editing.'}
-            {otherViewers.length > 0 && ` Also here: ${otherViewers.map((v) => v.username).join(', ')}.`}
-            {connectionProblem && ' Live updates are reconnecting.'}
+                ? t.studio.otherEdits(lockedByOtherUsername)
+                : t.studio.nobodyEdits}
+            {otherViewers.length > 0 && ` ${t.studio.alsoHere(otherViewers.map((v) => v.username).join(', '))}`}
+            {connectionProblem && ` ${t.studio.reconnecting}`}
           </p>
         </div>
 
@@ -415,7 +431,7 @@ export function DocumentStudioPage() {
               className="btn btn-solid"
             >
               <Lock className="h-4 w-4" />
-              {locking ? 'Reserving…' : 'Reserve for editing'}
+              {locking ? t.studio.reserving : t.studio.reserve}
             </button>
           )}
           {isLockedByMe && (
@@ -426,7 +442,7 @@ export function DocumentStudioPage() {
                 onClick={() => void handleSaveAndUnlock()}
                 className="btn btn-solid"
               >
-                Save and finish
+                {t.studio.saveAndFinish}
               </button>
               <button
                 type="button"
@@ -434,24 +450,24 @@ export function DocumentStudioPage() {
                 onClick={() => void handleReleaseLock()}
                 className="link"
               >
-                Finish without saving
+                {t.studio.finishWithoutSaving}
               </button>
             </>
           )}
 
           <div className="flex">
             <select
-              aria-label="Language of the text"
+              aria-label={t.upload.language}
               value={reanalyzeHint}
               disabled={isReadOnly || reanalyzing}
               onChange={(e) => setReanalyzeHint(e.target.value as LanguageHint)}
               className="min-h-10 border-2 border-r-0 border-ink bg-transparent px-2 disabled:opacity-45"
             >
-              <option value="auto">Any language</option>
-              <option value="eng">English</option>
-              <option value="srp_latn">Serbian, Latin</option>
-              <option value="srp">Serbian, Cyrillic</option>
-              <option value="multilingual">English and Serbian</option>
+              {Object.entries(t.studio.languages).map(([hint, label]) => (
+                <option key={hint} value={hint}>
+                  {label}
+                </option>
+              ))}
             </select>
             <button
               type="button"
@@ -460,7 +476,7 @@ export function DocumentStudioPage() {
               className="btn"
             >
               {(reanalyzing || beingRead) && <Loader2 className="h-4 w-4 animate-spin" />}
-              {reanalyzing || beingRead ? 'Reading…' : 'Read again'}
+              {reanalyzing || beingRead ? t.studio.reading : t.studio.readAgain}
             </button>
           </div>
 
@@ -471,24 +487,18 @@ export function DocumentStudioPage() {
               onClick={() => setExportMenuOpen((o) => !o)}
               className="btn"
             >
-              Export
+              {t.common.export}
             </button>
             {exportMenuOpen && (
               <div className="absolute right-0 z-20 -mt-0.5 w-44 border-2 border-ink bg-sheet">
-                {(
-                  [
-                    ['txt', 'Plain text'],
-                    ['md', 'Markdown'],
-                    ['json', 'JSON'],
-                  ] as const
-                ).map(([format, label]) => (
+                {(['pdf', ...(tableCount > 0 ? (['xlsx'] as const) : []), 'txt', 'md', 'json'] as const).map((format) => (
                   <button
                     key={format}
                     type="button"
                     onClick={() => void handleExport(format)}
                     className="block w-full px-4 py-2 text-left font-semibold hover:bg-marker"
                   >
-                    {label}
+                    {t.studio.formats[format]}
                   </button>
                 ))}
               </div>
@@ -504,7 +514,7 @@ export function DocumentStudioPage() {
               {error}
             </p>
           )}
-          {doc.errorMessage && <p className="notice notice-error">{doc.errorMessage}</p>}
+          {doc.errorMessage && <p className="notice notice-error">{t.readingErrors[doc.errorMessage] ?? doc.errorMessage}</p>}
           {banner && (
             <p role="status" className="notice">
               {banner}
@@ -524,18 +534,15 @@ export function DocumentStudioPage() {
             accessToken={accessToken}
             hoveredLineIndex={hoveredLineIndex ?? focusedLineIndex}
             onHoverLine={setHoveredLineIndex}
-            emptyMessage={beingRead ? 'Reading the document…' : undefined}
-            onSelectLine={(lineIdx) => {
-              flushSync(() => setActiveTab('lines'));
-              const input = document.getElementById(`ocr-line-${lineIdx}`);
-              input?.scrollIntoView({ block: 'center' });
-              input?.focus({ preventScroll: true });
-            }}
+            codes={doc.codes.filter((code) => code.pageNumber === activePage?.pageNumber)}
+            onSelectCode={() => setActiveTab('codes')}
+            emptyMessage={beingRead ? t.studio.readingDocument : undefined}
+            onSelectLine={(lineIndex) => openLine(currentPage, lineIndex)}
           />
         </div>
 
         <div className="flex min-w-0 flex-col bg-sheet lg:min-h-0 lg:border-l-2 lg:border-ink">
-          <div role="tablist" aria-label="Document contents" className="flex border-b-2 border-ink">
+          <div role="tablist" aria-label={t.studio.contents} className="flex shrink-0 overflow-x-auto border-b-2 border-ink">
             {tabs.map(({ key, label, detail }) => (
               <button
                 key={key}
@@ -543,7 +550,7 @@ export function DocumentStudioPage() {
                 role="tab"
                 aria-selected={activeTab === key}
                 onClick={() => setActiveTab(key)}
-                className={`flex-1 border-r-2 border-ink px-3 py-3 text-lg font-bold last:border-r-0 ${
+                className={`flex-1 whitespace-nowrap border-r-2 border-ink px-3 py-3 text-lg font-bold last:border-r-0 ${
                   activeTab === key ? '' : 'bg-rule/60 hover:bg-marker'
                 }`}
               >
@@ -555,7 +562,7 @@ export function DocumentStudioPage() {
 
           <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto">
             {beingRead && doc.pages.length === 0 && (
-              <p className="px-6 py-10 text-soft">The text will appear here in a moment.</p>
+              <p className="px-6 py-10 text-soft">{t.studio.textSoon}</p>
             )}
             {activeTab === 'lines' && !(beingRead && doc.pages.length === 0) && (
               <OcrLinesEditor
@@ -574,12 +581,24 @@ export function DocumentStudioPage() {
             )}
             {activeTab === 'fields' && (
               <ExtractedFieldsPanel
+                customFields={doc.customFields}
                 extractedFields={doc.extractedFields}
                 correctedFields={doc.correctedFields}
                 disabled={isReadOnly}
                 onSaveField={handleSaveField}
               />
             )}
+            {activeTab === 'tables' && (
+              <TablesPanel
+                pages={doc.pages}
+                editedTexts={editedTexts}
+                currentPage={currentPage}
+                onHoverLine={setHoveredLineIndex}
+                onSelectLine={openLine}
+                onDownload={() => void handleExport('xlsx')}
+              />
+            )}
+            {activeTab === 'codes' && <CodesPanel codes={doc.codes} />}
             {activeTab === 'type' && (
               <ClassificationCard
                 predictedType={doc.predictedType}
